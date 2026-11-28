@@ -249,8 +249,8 @@ Opus routine (`config/routines`), like the other scheduled jobs on the server.
 - [ ] A non-technical user runs every step through the web page without help (F12, built last).
 - [ ] Every check in Appendix A has a test that proves it fails on a deliberately broken file.
 - [ ] Tests run on synthetic fixtures only — no client manuscript in the repo or CI (public repo).
-- [ ] CI is green on `master` for `romans/`, `book_susanne/` and `web/`.
-- [ ] A deploy with a failing smoke test switches back to the previous version by itself (tested on purpose).
+- [ ] CI is green on `master` for `romans/`, `book_susanne/` and `web/`. (`romans/` and `deploy/` green since 2026-11-28; `book_susanne/` and `web/` get their jobs with their first code.)
+- [x] A deploy with a failing smoke test switches back to the previous version by itself (tested on purpose 2026-11-28: a failed post-switch check switched back; a failed smoke test never switched; a rollback held).
 - [ ] format-book runs from the release folder, not from the work folder.
 
 ## Phase 2 — after the client approves the DOCX files
