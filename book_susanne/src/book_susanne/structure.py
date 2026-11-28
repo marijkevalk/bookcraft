@@ -50,7 +50,7 @@ class Caption:
     idx: int
     kind: str  # figure | table
     label: str
-    number: str
+    number: str | None  # None: a caption without a number ("Abbildung: …")
     text: str
 
 
@@ -87,7 +87,10 @@ def caption_regex(labels: dict[str, Any]) -> dict[str, re.Pattern[str]]:
     for kind in ("figure", "table"):
         words = "|".join(re.escape(w) for w in labels.get(kind, []))
         out[kind] = re.compile(
-            rf"^(?P<label>{words})\s*(?P<num>\d+(?:\.\d+)*)\s*[:.\-–—]?\s*(?P<text>.*)$",
+            # "Abbildung 3.1: …" — or "Abbildung: …" (no number, then a colon is required)
+            # The separator is required, so a sentence like "Abbildung 3.1 zeigt …"
+            # is not a caption. A caption may carry its source after a line break.
+            rf"^(?P<label>{words})(?:\s*(?P<num>\d+(?:\.\d+)*)\s*(?:[:\-–—]|\.(?!\d))|\s*:)\s*(?P<text>.*)$",
             re.S,
         )
     return out
@@ -247,7 +250,7 @@ def detect(doc: Doc, labels: dict[str, Any], answers: dict[str, str]) -> Structu
         cap = None
         for kind, rx in caps.items():
             m = rx.match(t)
-            if m and len(t) <= 300:
+            if m and len(t) <= 1200:
                 cap = Caption(p.idx, kind, m.group("label"), m.group("num"), m.group("text"))
                 break
         if cap:

@@ -84,11 +84,26 @@ def _decisions(a: dict[str, Any]) -> list[str]:
             f"“{_e(third[0]['text'][:40])}…”). The specs name chapters (1) and subchapters "
             "(1.1) only — how should these look, and do they go in the table of contents?"
         )
-    if c["tables"] and p["tables_without_caption"]:
+    t_fig = p.get("tables_captioned_as_figures", 0)
+    if c["tables"] and (p["tables_without_caption"] or t_fig):
+        bits = []
+        if t_fig:
+            bits.append(f"{t_fig} carry a figure caption (“Abbildung …”), so they count as figures")
+        if p["tables_without_caption"]:
+            bits.append(f"{p['tables_without_caption']} have no title")
+        ref = p.get("reference_tables", 0)
+        tail = f"; {ref} more are lists like the glossary, which need no title" if ref else ""
         out.append(
-            f"<b>{p['tables_without_caption']} of {c['tables']} tables have no title.</b> "
-            "A list of tables needs titles, and the brief allows no new caption text — "
-            "should titles be added to the manuscript?"
+            f"<b>Tables:</b> of {c['tables']} tables, " + " and ".join(bits) + tail + ". So the "
+            "list of tables would stay empty — keep these as figures, or add table titles to the "
+            "manuscript? The brief allows no new caption text."
+        )
+    nonum = p.get("captions_without_number", [])
+    if nonum:
+        out.append(
+            f"<b>{len(nonum)} caption{'s' if len(nonum) > 1 else ''} without a number</b> "
+            f"(“{_e(nonum[0])}”). A number would add text — number it, or leave it out of "
+            "the list of figures?"
         )
     if p["figures_without_caption"]:
         out.append(
@@ -256,9 +271,17 @@ number.</li></ul></div>
 """
 
 
+def _table_title(t: dict[str, Any]) -> str:
+    if t.get("reference_list"):
+        return "— a list (no title needed)"
+    if not t["caption"]:
+        return "— no title"
+    return f"{t['caption']} (a figure caption)" if t.get("caption_is_figure") else t["caption"]
+
+
 def _tables(a: dict[str, Any]) -> str:
     rows = "".join(
-        f"<tr><td class='num'>{t['n']}</td><td>{_e(t['caption'] or '— no title')}</td>"
+        f"<tr><td class='num'>{t['n']}</td><td>{_e(_table_title(t))}</td>"
         f"<td class='small'>{_e(t['where'])}</td><td class='num'>{t['rows']} × {t['cols']}</td>"
         f"<td class='num'>{_e(t['width_cm'] or '—')} cm</td>"
         f"<td>{'yes' if t['merged_cells'] else 'no'}</td></tr>"

@@ -24,6 +24,10 @@ PT_PER_CM = 28.3465
 SAMPLE = 12  # locations listed per finding
 
 
+def caption_name(cap: Any) -> str:
+    return f"{cap.label} {cap.number}" if cap.number else f"{cap.label} (no number)"
+
+
 def snippet(text: str, words: int = 9) -> str:
     w = norm(text).split()
     return " ".join(w[:words]) + (" …" if len(w) > words else "")
@@ -179,29 +183,54 @@ def typed_toc(doc: Doc, st: Structure) -> dict[str, Any]:
 
 
 def _caption_for(doc: Doc, st: Structure) -> tuple[dict[int, Any], dict[int, Any]]:
-    """Map image paragraphs and tables to their caption (next or previous block)."""
-    order = [b.idx for b in doc.blocks if not (isinstance(b, Para) and b.empty and not b.images)]
-    pos = {idx: n for n, idx in enumerate(order)}
+    """Map image paragraphs and tables to their caption.
+
+    A caption belongs to the images directly above it — one caption can cover
+    several images (a figure in parts) — or, failing that, to the image or
+    table directly below it. A figure caption directly under a table belongs
+    to that table (the author numbered it as a figure); it is flagged.
+    """
+    order = [b for b in doc.blocks if not (isinstance(b, Para) and b.empty and not b.images)]
     caps = {c.idx: c for c in st.captions}
     images: dict[int, Any] = {}
     tables: dict[int, Any] = {}
-    taken: set[int] = set()
-    for b in doc.blocks:
-        is_img = isinstance(b, Para) and bool(b.images)
-        is_tab = isinstance(b, Table)
-        if not (is_img or is_tab) or b.idx not in pos:
+
+    def is_img(b: Para | Table) -> bool:
+        return isinstance(b, Para) and bool(b.images)
+
+    for k, b in enumerate(order):
+        c = caps.get(b.idx)
+        if c is None:
             continue
-        kind = "figure" if is_img else "table"
-        n = pos[b.idx]
-        for step in (1, 2, -1):
-            k = n + step
-            if 0 <= k < len(order) and order[k] in caps and order[k] not in taken:
-                c = caps[order[k]]
-                if c.kind == kind:
-                    taken.add(order[k])
-                    (images if is_img else tables)[b.idx] = c
-                    break
+        above = []
+        n = k - 1
+        while n >= 0 and is_img(order[n]) and order[n].idx not in images:
+            above.append(order[n])
+            n -= 1
+        prev = order[k - 1] if k > 0 else None
+        nxt = order[k + 1] if k + 1 < len(order) else None
+        if c.kind == "figure" and above:
+            for blk in above:
+                images[blk.idx] = c
+        elif isinstance(prev, Table) and prev.idx not in tables:
+            tables[prev.idx] = c
+        elif c.kind == "figure" and nxt is not None and is_img(nxt) and nxt.idx not in images:
+            images[nxt.idx] = c
+        elif nxt is not None and isinstance(nxt, Table) and nxt.idx not in tables:
+            tables[nxt.idx] = c
     return images, tables
+
+
+def reference_tables(doc: Doc, st: Structure) -> set[int]:
+    """Tables that are a whole section's content right under its heading
+    (an abbreviations list, a glossary) — they need no title."""
+    heads = {h.idx for h in st.headings if h.level == 1}
+    order = [b for b in doc.blocks if not (isinstance(b, Para) and b.empty)]
+    return {
+        b.idx
+        for k, b in enumerate(order)
+        if isinstance(b, Table) and k > 0 and order[k - 1].idx in heads
+    }
 
 
 def image_findings(
@@ -249,7 +278,8 @@ def _one_image(
         advice = f"{dpi} dpi at its print size — fine."
     return {
         "n": n,
-        "caption": f"{cap.label} {cap.number}" if cap else None,
+        "caption": caption_name(cap) if cap else None,
+        "caption_numbered": bool(cap and cap.number),
         "where": where(p.idx),
         "format": fmt,
         "px": list(img.px) if img.px else None,
@@ -429,6 +459,7 @@ def prepare_first(
     where: _Where,
     images: list[dict[str, Any]],
     tables_caps: dict[int, Any],
+    ref_tables: set[int],
 ) -> dict[str, Any]:
     paras = doc.paragraphs
     all_p = doc.all_paragraphs()
@@ -440,7 +471,7 @@ def prepare_first(
         k: v for k, v in langs.items() if k.split("-")[0].lower() != lang.split("-")[0].lower()
     }
     lb = [p for p in paras if p.line_breaks]
-    no_cap_tables = [t for t in doc.tables if t.idx not in tables_caps]
+    no_cap_tables = [t for t in doc.tables if t.idx not in tables_caps and t.idx not in ref_tables]
     return {
         "empty_paragraphs": sum(1 for p in paras if p.empty),
         "line_breaks": {
@@ -455,6 +486,13 @@ def prepare_first(
         "comments": doc.comments,
         "figures_without_caption": [i for i in images if not i["caption"]],
         "tables_without_caption": len(no_cap_tables),
+        "tables_captioned_as_figures": sum(
+            1 for t in doc.tables if t.idx in tables_caps and tables_caps[t.idx].kind == "figure"
+        ),
+        "reference_tables": len(ref_tables),
+        "captions_without_number": sorted(
+            {caption_name(c) + ": " + snippet(c.text, 6) for c in st.captions if not c.number}
+        ),
         "floating_images": sum(1 for i in images if i["floating"]),
         "linked_images": sum(1 for i in images if i["status"] == "linked"),
         "objects": dict(doc.objects),
@@ -466,6 +504,7 @@ def analyse(doc: Doc, st: Structure, layout: dict[str, Any], manuscript: Path) -
     where = _Where(doc, st)
     images = image_findings(doc, st, layout, where)
     _, table_caps = _caption_for(doc, st)
+    ref_tables = reference_tables(doc, st)
     words = sum(len(p.text.split()) for p in doc.all_paragraphs())
     est = page_estimate(doc, st, layout)
     margin = kdp_margin(est["high"], layout)
@@ -530,17 +569,17 @@ def analyse(doc: Doc, st: Structure, layout: dict[str, Any], manuscript: Path) -
                 "merged_cells": t.merged,
                 "header_repeats": t.header_repeat,
                 "width_cm": round(t.width_cm, 2) if t.width_cm else None,
-                "caption": (
-                    f"{table_caps[t.idx].label} {table_caps[t.idx].number}"
-                    if t.idx in table_caps
-                    else None
+                "caption": caption_name(table_caps[t.idx]) if t.idx in table_caps else None,
+                "caption_is_figure": bool(
+                    t.idx in table_caps and table_caps[t.idx].kind == "figure"
                 ),
+                "reference_list": t.idx in ref_tables,
                 "where": where(t.idx),
             }
             for n, t in enumerate(doc.tables)
         ],
         "images": images,
-        "prepare": prepare_first(doc, st, layout, where, images, table_caps),
+        "prepare": prepare_first(doc, st, layout, where, images, table_caps, ref_tables),
         "inconsistencies": inconsistencies(doc, st, where),
         "typed_toc": typed_toc(doc, st),
         "glyphs": glyph_coverage(doc, layout.get("font", "Source Sans Pro")),

@@ -92,15 +92,22 @@ def make_manuscript(path: Path) -> Path:
     for r, row in enumerate(table.rows):
         for c, cell in enumerate(row.cells):
             cell.text = f"Zelle {r}.{c}"
+    second = doc.add_table(rows=2, cols=2)  # numbered as a figure by the author
+    second.cell(0, 0).text = "Jahr 1"
+    _para(doc, "Abbildung 1.2: Eine Tabelle mit Abbildungs-Unterschrift", size=11, bold=True)
     # chapter 2 — set at another size (inconsistency)
     _para(doc, "2. Grundlagen", size=20, bold=True)
     _para(doc, BODY)
+    doc.add_picture(str(_png(tmp / "part1.png", 2000, 1000)), width=Cm(12.0))
+    doc.add_picture(str(_png(tmp / "part2.png", 2000, 1000)), width=Cm(12.0))
+    _para(doc, "Abbildung: Zwei Teile, keine Nummer", size=11, bold=True)
     _para(doc, "2.1 Zweiter Teil", size=14, bold=True)
     _para(doc, BODY)
     _para(doc, "2.1.1 Dritte Ebene", size=14, bold=True)  # third level: uncertain
     _para(doc, BODY)
     _para(doc, "Glossar", size=18, bold=True)
-    _para(doc, BODY)
+    glossary = doc.add_table(rows=2, cols=2)  # a list: needs no title
+    glossary.cell(0, 0).text = "Begriff"
     doc.save(str(path))
     return path
 

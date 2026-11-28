@@ -72,9 +72,9 @@ def test_heading_text_is_never_changed(manuscript: Path) -> None:
 
 def test_captions_source_lines_and_images(manuscript: Path) -> None:
     _, st, a = run(manuscript)
-    assert [c.number for c in st.captions] == ["1.1"]
+    assert [c.number for c in st.captions] == ["1.1", "1.2", None]
     assert len(st.source_lines) == 1
-    low, wide = a["images"]
+    low, wide = a["images"][:2]
     assert low["caption"] == "Abbildung 1.1"
     assert low["status"] == "low"
     assert low["dpi"] == pytest.approx(127, abs=2)
@@ -84,11 +84,25 @@ def test_captions_source_lines_and_images(manuscript: Path) -> None:
     assert len(a["prepare"]["figures_without_caption"]) == 1
 
 
-def test_tables_without_title(manuscript: Path) -> None:
+def test_tables_titles_figure_captions_and_lists(manuscript: Path) -> None:
     _, _, a = run(manuscript)
-    assert a["counts"]["tables"] == 1
-    assert a["prepare"]["tables_without_caption"] == 1
+    p = a["prepare"]
+    assert a["counts"]["tables"] == 3
+    assert p["tables_without_caption"] == 1  # the first table
+    assert p["tables_captioned_as_figures"] == 1  # "Abbildung 1.2" under a table
+    assert p["reference_tables"] == 1  # the glossary
     assert a["tables"][0]["rows"] == 3 and a["tables"][0]["cols"] == 2
+    assert a["tables"][1]["caption"] == "Abbildung 1.2" and a["tables"][1]["caption_is_figure"]
+    assert a["tables"][2]["reference_list"]
+
+
+def test_one_caption_for_several_images_without_number(manuscript: Path) -> None:
+    _, _, a = run(manuscript)
+    parts = a["images"][2:4]
+    assert [i["caption"] for i in parts] == ["Abbildung (no number)"] * 2
+    assert a["prepare"]["captions_without_number"] == [
+        "Abbildung (no number): Zwei Teile, keine Nummer"
+    ]
 
 
 def test_prepare_first_findings(manuscript: Path) -> None:
@@ -135,3 +149,14 @@ def test_the_manuscript_is_only_read(manuscript: Path) -> None:
     before = manuscript.read_bytes()
     run(manuscript)
     assert manuscript.read_bytes() == before
+
+
+def test_caption_rules(tmp_path: Path) -> None:
+    labels = load_profile()["labels"]["de"]
+    rx = structure.caption_regex(labels)["figure"]
+    assert rx.match("Abbildung 3.1: Ein Bild")
+    assert rx.match("Abbildung: Fragebogen ohne Nummer")
+    long_caption = "Abbildung 3.8: " + "Unternehmen " * 30 + "\nQuelle: Statistik"
+    assert rx.match(structure.norm(long_caption))
+    # a sentence that merely starts with the label is not a caption
+    assert not rx.match("Abbildung 3.1 zeigt, dass alles gut ist.")
