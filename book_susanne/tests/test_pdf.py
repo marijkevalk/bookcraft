@@ -17,7 +17,8 @@ ANSWERS = {"Wichtig ist dies": "text", "2.1.1 Dritte Ebene": "subchapter"}
 def test_tokens_ignore_hyphenation() -> None:
     assert pdfcheck._tokens("Unter-\nnehmen") == pdfcheck._tokens("Unternehmen")
     assert pdfcheck._tokens("Private-\nEquity-Firmen") == pdfcheck._tokens("Private-Equity-Firmen")
-    assert pdfcheck._tokens("ﬁnden m²") == ["finden", "m2"]  # ligature, superscript
+    assert pdfcheck._tokens("ﬁnden m²") == ["finden", "m", "2"]  # ligature, superscript
+    assert pdfcheck._tokens("Fußnote1") == ["Fußnote", "1"]  # a note mark glued to its word
 
 
 def test_same_words_pass() -> None:
@@ -90,7 +91,7 @@ def test_entries_and_renumbering(manuscript: Path, tmp_path: Path) -> None:
 
 def test_book_words_include_generated_contents(manuscript: Path, tmp_path: Path) -> None:
     approved = _formatted(manuscript, tmp_path)
-    words, starts = pdfcheck.docx_tokens(approved)
+    words, starts, _floating = pdfcheck.docx_tokens(approved)
     assert "Inhaltsverzeichnis" in words and "Abbildungsverzeichnis" in words
     assert starts  # the list items
     assert pdfcheck.header_rows(approved)  # header rows that repeat on each page
@@ -193,3 +194,25 @@ def test_widow_control_is_read_from_the_book_file(manuscript: Path, tmp_path: Pa
     assert res["12.3"].status == checker.PASSED and "widow" in res["12.3"].detail
     res = {r.id: r for r in pdfcheck.check_page_positions(pdf, load_profile(), manuscript)}
     assert res["12.3"].status == checker.FAILED  # the raw manuscript doesn't switch it on
+
+
+def test_footnotes_and_text_boxes_float() -> None:
+    note = pdfcheck.NOTE + "1"
+    a = ["Ein", "Satz", "mit", "Fußnote", note, "und", "mehr", "Text"]
+    floating = [["1", "Eine", "Quelle", "2025"], ["Kasten"]]
+    # the mark in the text, the note at the bottom of the page, the box elsewhere
+    b = ["Kasten", "Ein", "Satz", "mit", "Fußnote", "1", "und", "mehr", "Text", "1", "Eine"]
+    b += ["Quelle", "2025"]
+    assert pdfcheck.compare(a, set(), b, [], floating) == []
+    lost = pdfcheck.compare(a, set(), b[:-3], [], floating)  # the note's text is missing
+    assert lost and "not found" in lost[-1]
+    no_mark = [x for k, x in enumerate(b) if k != 5]
+    assert pdfcheck.compare(a, set(), no_mark, [], floating)
+
+
+def test_book_file_notes_and_boxes(manuscript: Path, tmp_path: Path) -> None:
+    formatted = _formatted(manuscript, tmp_path)
+    words, _starts, floating = pdfcheck.docx_tokens(formatted)
+    assert pdfcheck.NOTE + "1" in words
+    assert ["1", "Eine", "Fußnote", "mit", "Quelle", "2025"] in floating
+    assert ["Kasten"] in floating and "Kasten" not in words

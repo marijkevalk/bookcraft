@@ -17,6 +17,9 @@ from book_susanne.checks_more import check_blank_pages
 from book_susanne.structure import norm
 
 HYPHENS = "-‐‑­"
+NOTE = "\x00note:"  # a footnote mark in the book file's words
+MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+ROMAN = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"]
 LABEL = re.compile(r"^(\d{1,3}|[a-zA-Z]|[ivxlcdmIVXLCDM]{1,4})$")
 STAND_INS = ("opensymbol", "freeserif", "liberationserif", "dejavu", "symbol")
 
@@ -27,7 +30,8 @@ def _tokens(text: str) -> list[str]:
     text = unicodedata.normalize("NFKC", text)
     text = re.sub(rf"[{HYPHENS}]\s*\n\s*", "", text)  # hyphen at a line end
     text = re.sub(rf"[{HYPHENS}]", "", text)
-    return re.findall(r"[^\W_]+", text)
+    # letters and digits apart: a note mark glued to its word ("Fußnote1") still lines up
+    return re.findall(r"[^\W\d_]+|\d+", text)
 
 
 def header_rows(docx: Path) -> list[list[str]]:
@@ -43,12 +47,26 @@ def header_rows(docx: Path) -> list[list[str]]:
     return rows
 
 
-def docx_tokens(docx: Path) -> tuple[list[str], set[int]]:
+def _note_texts(z: zipfile.ZipFile, part: str, tag: str) -> dict[str, list[str]]:
+    if part not in z.namelist():
+        return {}
+    root = etree.fromstring(z.read(part))
+    return {
+        str(n.get(_w("id"))): _tokens(" ".join(t.text or "" for t in n.iter(_w("t"))))
+        for n in root.iter(_w(tag))
+    }
+
+
+def docx_tokens(docx: Path) -> tuple[list[str], set[int], list[list[str]]]:
     """The book file's visible words in reading order (generated contents
-    included) and where list items start (their labels are drawn, not typed)."""
+    included), where list items start (their labels are drawn, not typed), and
+    the blocks the PDF puts elsewhere on the page: each footnote (its number,
+    then its text) and each text box."""
     with zipfile.ZipFile(docx) as z:
         root = etree.fromstring(z.read("word/document.xml"))
         styles = etree.fromstring(z.read("word/styles.xml"))
+        footnotes = _note_texts(z, "word/footnotes.xml", "footnote")
+        endnotes = _note_texts(z, "word/endnotes.xml", "endnote")
     numbered_styles = {
         str(s.get(_w("styleId")))
         for s in styles.iter(_w("style"))
@@ -56,7 +74,14 @@ def docx_tokens(docx: Path) -> tuple[list[str], set[int]]:
     }
     tokens: list[str] = []
     starts: set[int] = set()
+    floating: list[list[str]] = []
+    boxes: dict[int, list[str]] = {}
+    marks = {"fn": 0, "en": 0}
     for p in root.iter(_w("p")):
+        ancestors = list(p.iterancestors())
+        if any(x.tag == f"{MC}Fallback" for x in ancestors):
+            continue  # the same text box again, for older readers
+        box = next((x for x in ancestors if x.tag == _w("txbxContent")), None)
         ppr = p.find(_w("pPr"))
         num = ppr.find(_w("numPr")) if ppr is not None else None
         ps = ppr.find(_w("pStyle")) if ppr is not None else None
@@ -64,6 +89,7 @@ def docx_tokens(docx: Path) -> tuple[list[str], set[int]]:
         listed = (num is not None and (nid is None or nid.get(_w("val")) != "0")) or (
             num is None and ps is not None and ps.get(_w("val")) in numbered_styles
         )
+        found: list[str] = []
         parts: list[str] = []
         for r in p.iter(_w("r")):
             # only this paragraph's own runs (a text box has its own paragraphs);
@@ -79,11 +105,24 @@ def docx_tokens(docx: Path) -> tuple[list[str], set[int]]:
                     parts.append(c.text or "")
                 elif c.tag in (_w("tab"), _w("br"), _w("cr")):
                     parts.append(" ")
-        found = _tokens("".join(parts))
+                elif c.tag in (_w("footnoteReference"), _w("endnoteReference")):
+                    kind = "fn" if c.tag == _w("footnoteReference") else "en"
+                    marks[kind] += 1
+                    n = marks[kind]
+                    label = str(n) if kind == "fn" else ROMAN[(n - 1) % len(ROMAN)]
+                    found += [*_tokens("".join(parts)), NOTE + label]
+                    parts = []
+                    texts = footnotes if kind == "fn" else endnotes
+                    floating.append([label, *texts.get(str(c.get(_w("id"))), [])])
+        found += _tokens("".join(parts))
+        if box is not None:
+            boxes.setdefault(id(box), []).extend(found)
+            continue
         if listed and found:
             starts.add(len(tokens))
         tokens += found
-    return tokens, starts
+    floating += [b for b in boxes.values() if b]
+    return tokens, starts, floating
 
 
 def pdf_tokens(pdf: Path) -> list[str]:
@@ -100,17 +139,37 @@ def pdf_tokens(pdf: Path) -> list[str]:
 
 
 def compare(
-    a: list[str], starts: set[int], b: list[str], headers: list[list[str]] | None = None
+    a: list[str],
+    starts: set[int],
+    b: list[str],
+    headers: list[list[str]] | None = None,
+    floating: list[list[str]] | None = None,
 ) -> list[str]:
     """Differences between the book file's words `a` and the PDF's `b`. Expected
-    in the PDF only: a list label (1, a, iv) where a list item starts, and a
-    table's header row repeated on the next page."""
+    in the PDF only: a list label (1, a, iv) where a list item starts, a table's
+    header row repeated on the next page, and the floating blocks — footnotes
+    at the bottom of the page, text boxes where they are drawn — each once."""
     issues: list[str] = []
+    pending = [f for f in floating or [] if f]
     i = j = 0
     while i < len(a) and j < len(b) and len(issues) < 20:
         if a[i] == b[j]:
             i += 1
             j += 1
+            continue
+        block = next((f for f in pending if b[j : j + len(f)] == f), None)
+        if block is not None:
+            j += len(block)  # a footnote or text box, drawn here
+            pending.remove(block)
+            continue
+        if a[i].startswith(NOTE):
+            if b[j] == a[i][len(NOTE) :] or LABEL.match(b[j]):
+                i += 1  # the note's mark in the text
+                j += 1
+                continue
+            mark = a[i][len(NOTE) :]
+            issues.append(f"footnote mark {mark} missing after “{' '.join(a[max(0, i - 6) : i])}”")
+            i += 1
             continue
         if i in starts and LABEL.match(b[j]):
             j += 1  # the list's drawn number or letter
@@ -128,11 +187,15 @@ def compare(
             f"PDF “{' '.join(b[j : j + 6])}”"
         )
         i, j = _resync(a, b, i, j)
+    while j < len(b) and (block := next((f for f in pending if b[j : j + len(f)] == f), None)):
+        j += len(block)
+        pending.remove(block)
     if not issues:
         if i < len(a):
             issues.append(f"missing at the end of the PDF: “{' '.join(a[i : i + 8])}”")
         if j < len(b):
             issues.append(f"extra at the end of the PDF: “{' '.join(b[j : j + 8])}”")
+    issues += [f"not found in the PDF: “{' '.join(f[:8])}”" for f in pending]
     return issues
 
 
@@ -200,9 +263,9 @@ def check_pdf(
             else "the book file differs from the one approved",
         )
     )
-    a, starts = docx_tokens(docx)
+    a, starts, floating = docx_tokens(docx)
     b = pdf_tokens(pdf)
-    issues = compare(a, starts, b, header_rows(docx))
+    issues = compare(a, starts, b, header_rows(docx), floating)
     results.append(
         Result(
             "1.1",
@@ -210,7 +273,8 @@ def check_pdf(
             FAILED if issues else PASSED,
             True,
             f"{len(a)} words and numbers in the book file; the PDF says exactly the same"
-            " (page numbers, list labels and repeated table headers aside; hyphens ignored)"
+            " (page numbers, list labels and repeated table headers aside; footnotes and"
+            " text boxes where they are drawn; hyphens ignored)"
             if not issues
             else f"{len(issues)} difference(s) between the book file and the PDF",
             issues[:8],

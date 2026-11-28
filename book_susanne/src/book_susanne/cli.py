@@ -757,6 +757,9 @@ def print_pdf(book_dir: str | None, name: str | None) -> None:
         )
     src = book.root / "rounds" / approved[-1]["round"]
     info = json.loads((src / "round.json").read_text())
+    delivered = json.loads((src / "checks.json").read_text())
+    if not isinstance(delivered, dict):  # a round from before checks were kept per file
+        delivered = {}
     layout = book.layout()
     try:
         book.verify_originals()
@@ -798,6 +801,22 @@ def print_pdf(book_dir: str | None, name: str | None) -> None:
                     "14.7", "Delivery complete", checker.PASSED, False, "PDF, report, settings"
                 ),
             ]
+            # checks of the book file itself: their result from Delivery 2 — the PDF
+            # is made from exactly that file (14.1) and says exactly the same (1.1)
+            have = {r.id for r in results}
+            for c in delivered.get(kind.title(), []):
+                if c["id"] in have or c["id"] == "14.8" or c["id"].startswith(("12.", "4.4")):
+                    continue
+                results.append(
+                    checker.Result(
+                        c["id"],
+                        c["title"],
+                        c["status"],
+                        c["gate"],
+                        f"on the book file ({src.name}): {c['detail']}",
+                        c["items"],
+                    )
+                )
             why = f"checked on the book file in {src.name} (Delivery 2)"
             reasons = {cid: why for cid, _, _ in checker.CATALOG}
             sets.append((f"{kind.title()} PDF", deliver.finish(results, reasons)))
