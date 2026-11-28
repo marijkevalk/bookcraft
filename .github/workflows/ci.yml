@@ -22,3 +22,13 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy src/
       - run: uv run pytest -v
+
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      - run: uvx ruff check deploy
+      - run: uvx ruff format --check deploy
+      - run: uv run --no-project --with mypy mypy --strict deploy/deploy.py
+      - run: uv run --no-project --with pytest python -m pytest deploy -q

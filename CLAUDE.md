@@ -1,15 +1,25 @@
 # bookcraft
 
-> Book production toolkit — one repo, two independent apps.
+> Book production toolkit — one repo, independent apps.
 
 ## Layout
 
 - `romans/` — romance formatter + manuscript analysis. Own `CLAUDE.md`, own uv project.
-  Live dependency: `/srv/book-formatter/format-book.sh` hardcodes `PROJECT_DIR=/root/apps/bookcraft/romans` — update it if this folder moves.
 - `book_susanne/` — non-fiction book layout (paperback, hardcover, Kindle e-book DOCX).
   Client specs: `book_susanne/docs/client-specs.md`; requirements: `book_susanne/PRD.md`.
+- `deploy/` — the automatic deploy (`deploy.py`), stdlib only.
 
 Run every `uv` command from inside the app's folder.
+
+## Deploy (PRD T3)
+
+- Live code runs from `/srv/bookcraft/current` (a release folder), **never from this work folder**.
+- `deploy/deploy.py` runs every 5 minutes (Opus routine): newest `master` commit with green CI →
+  build `releases/<sha>` → smoke test (real format-book run) → switch `current` → check →
+  switch back on failure. Failures land as a note in Marijke's Opus inbox.
+- `/srv/book-formatter/format-book.sh` (Kristiaan's SSH command) uses `/srv/bookcraft/current/romans`
+  and holds a shared lock on `/srv/bookcraft/state/jobs.lock`, so a deploy waits for running jobs.
+- So: a change goes live only by pushing to `master` with green CI. `deploy.py --status` / `--rollback`.
 
 ## Rules
 
