@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import shutil
 import zipfile
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -424,9 +425,7 @@ def test_ebook_mode_line_breaks_become_paragraphs(
     Paragraph(new, doc._body).runs[0].text = "zweite Zeile"
     for r in Paragraph(new, doc._body).runs[1:]:
         r.text = ""
-    for q in list(doc.paragraphs):  # every other line break too (the caption's source)
-        while formatter._split_source(q._p, doc, "Normal") is not None:
-            pass
+    formatter._ebook_paragraphs(doc, Counter())  # every other line break, as the e-book does
     out = tmp_path / "ebook.docx"
     doc.save(str(out))
     ctx, _, _ = context(manuscript)

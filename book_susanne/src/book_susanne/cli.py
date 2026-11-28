@@ -4,6 +4,9 @@
     book-susanne add-version MANUSCRIPT.docx --book DIR
     book-susanne analyze --book DIR                  step 1: analysis + PDF report
     book-susanne answer --book DIR "LINE" KIND        save an answer to a question
+    book-susanne preview --book DIR                  step 3: Delivery 1 (preview + samples)
+    book-susanne approve --book DIR ROUND --by NAME [--body B]
+    book-susanne format --book DIR                   step 4: Delivery 2 (three DOCX files)
 
 Each step is a separate run; nothing moves on by itself (brief §1).
 """
@@ -11,7 +14,10 @@ Each step is a separate run; nothing moves on by itself (brief §1).
 from __future__ import annotations
 
 import json
+import re
+import shutil
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +27,7 @@ from book_susanne import (
     __version__,
     build,
     checker,
-    checks_more,
+    deliver,
     docxread,
     formatter,
     samples,
@@ -30,6 +36,7 @@ from book_susanne import (
 from book_susanne.analysis import analyse
 from book_susanne.project import BOOKS_ROOT, Book, ProjectError, init_book
 from book_susanne.report import render_delivery_html, render_html, write_pdf
+from book_susanne.structure import Structure
 
 
 def _book(path: str | None, name: str | None) -> Book:
@@ -134,73 +141,8 @@ def _analysed(book: Book) -> tuple[Any, Any, dict[str, Any], dict[str, Any], Pat
     return doc, st, analyse(doc, st, layout, manuscript), layout, manuscript
 
 
-def _changes(res: Any, mode: str) -> list[tuple[str, str, int]]:
-    """Every allowed change (PRD 0.x) the run made, with its count."""
-    c = res.changes
-    h1 = sum(1 for lv, _ in res.headings if lv == 1)
-    rows = [
-        ("0.1", "Headings set in the heading styles", len(res.headings)),
-        ("0.3", "Empty paragraphs used as spacing removed", c["0.3"]),
-        ("0.6", "Manual page breaks removed (chapters start on a new page by style)", c["0.6"]),
-        (
-            "0.7",
-            "Caption numbers turned into number fields showing the same number",
-            res.captions_numbered,
-        ),
-        (
-            "0.8",
-            "Generated: table of contents, lists at the back, page numbers",
-            1 + len(res.list_titles),
-        ),
-        (
-            "0.11",
-            "Typed table of contents lines removed (the automatic one replaces it)",
-            c["0.11"],
-        ),
-        ("0.14", "Line breaks at the start or end of a paragraph removed", c["0.14"]),
-        ("0.15", "Subchapter numbers followed by a tab (hanging indent)", len(res.number_tabs)),
-        ("0.16", "Caption sources and images on their own line", c["0.16"]),
-        (
-            "0.17",
-            "Caption label bold, caption text regular; table header rows bold",
-            len(res.figure_entries) + len(res.table_entries),
-        ),
-    ]
-    if mode != "ebook":
-        rows.append(("0.19", "Spacer line before each chapter (a quarter page down)", h1))
-    return [r for r in rows if r[2]]
-
-
-def _colour(doc: Any) -> checker.Result:
-    """2.6: coloured text is kept; listed for the colour / black-and-white choice."""
-    return checker.Result(
-        "2.6", "Colour and highlighting", checker.PASSED, False, "kept as in the original"
-    )
-
-
-def _glyphs(doc: Any, layout: dict[str, Any]) -> checker.Result:
-    from book_susanne.analysis import glyph_coverage
-
-    g = glyph_coverage(doc, layout.get("font", "Source Sans Pro"))
-    if not g.get("run"):
-        return checker.Result("2.8", "Glyph coverage", checker.NOT_RUN, False, str(g.get("why")))
-    miss = g["missing"]
-    return checker.Result(
-        "2.8",
-        "Glyph coverage",
-        checker.FAILED if miss else checker.PASSED,
-        False,
-        f"missing: {miss}" if miss else "every character exists in the font",
-    )
-
-
-@cli.command()
-@click.option("--book", "book_dir", type=click.Path(file_okay=False))
-@click.option("--name")
-@click.option("--no-pdf", is_flag=True, help="skip LibreOffice and the PDF report (tests)")
-def preview(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
-    """Step 3: structure preview + sample pages + checks + report (Delivery 1)."""
-    book = _book(book_dir, name)
+def _ready(book: Book) -> tuple[Structure, dict[str, Any], dict[str, Any], Path]:
+    """A fresh analysis; refuses while a heading is undecided."""
     try:
         _doc, st, a, layout, manuscript = _analysed(book)
     except ProjectError as exc:
@@ -211,8 +153,38 @@ def preview(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             f"{len(st.uncertain)} lines could be headings or normal text — answer them first "
             f"(book-susanne answer …):\n{lines}"
         )
-    settings = book.settings()
-    removed_links = set(settings.get("removed_links") or [])
+    return st, a, layout, manuscript
+
+
+def _title(a: dict[str, Any], manuscript: Path) -> str:
+    lines = a["structure"]["title_lines"]
+    return str(lines[0]) if lines else manuscript.name
+
+
+def _summary(out: Path, pages: int | None, results: list[checker.Result]) -> None:
+    n = {k: sum(1 for r in results if r.status == k) for k in ("passed", "failed", "not run")}
+    click.echo(
+        f"{out}\n  pages {pages} · checks {n['passed']} passed, {n['failed']} failed, "
+        f"{n['not run']} not run · gate {'OK' if checker.gate_ok(results) else 'NOT READY'}"
+    )
+
+
+def _failed_round(out: Path, exc: Exception) -> click.ClickException:
+    (out / "FAILED.txt").write_text(f"{type(exc).__name__}: {exc}\n")
+    for f in out.glob("report.*"):
+        f.unlink()
+    return click.ClickException(f"{out.name} failed: {exc}")
+
+
+@cli.command()
+@click.option("--book", "book_dir", type=click.Path(file_okay=False))
+@click.option("--name")
+@click.option("--no-pdf", is_flag=True, help="skip LibreOffice and the PDF report (tests)")
+def preview(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
+    """Step 3: structure preview + sample pages + checks + report (Delivery 1)."""
+    book = _book(book_dir, name)
+    st, a, layout, manuscript = _ready(book)
+    removed_links = set(book.settings().get("removed_links") or [])
     out = book.new_round()
     work = out / "_internal"
     work.mkdir()
@@ -227,121 +199,12 @@ def preview(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             removed_links=removed_links,
             render_pdf=not no_pdf,
         )
-        res = built.result
-        ctx = checker.Context(
-            "print",
-            layout,
-            removed_paragraphs=res.removed_paragraphs,
-            removed_links=removed_links,
-            number_tabs=res.number_tabs,
-        )
-        results = checker.run(manuscript, built.docx, ctx, res.headings, res.styled)
-        results += checker.check_toc(built.docx, res.headings, ctx, built.pdf is not None)
-        results += checker.check_print_layout(built.docx, ctx)
-        results += checker.check_rendered(built.pdf, built.pages, ctx)
-        results += [
-            checker.Result(
-                "3.1",
-                "Heading decisions",
-                checker.PASSED,
-                False,
-                "every heading decided — by rule or answered",
-            ),
-            checker.Result(
-                "4.7",
-                "Typed table of contents",
-                checker.PASSED,
-                False,
-                f"compared; {len(a['typed_toc'].get('wording_differs', []))} worded "
-                "differently (see the analysis)"
-                if a["typed_toc"].get("present")
-                else "none in the manuscript",
-            ),
-            checker.Result(
-                "7.5",
-                "Number conflicts",
-                checker.FAILED if res.caption_conflicts else checker.PASSED,
-                False,
-                f"{len(res.caption_conflicts)} caption(s) left as typed"
-                if res.caption_conflicts
-                else f"{res.captions_numbered} captions numbered",
-                res.caption_conflicts[:8],
-            ),
-            checker.Result(
-                "14.1",
-                "Original unchanged",
-                checker.PASSED,
-                True,
-                "checked before and after the run",
-            ),
-        ]
-        lang = str(layout.get("language", "de-DE")).split("-")[0].lower()
-        labels = layout["labels"].get(lang) or layout["labels"]["de"]
-        orig_doc, out_doc = docxread.read(manuscript), docxread.read(built.docx)
-        again = work / "_again.docx"
-        formatter.format_book(
-            manuscript,
-            again,
-            st,
-            layout,
-            "print",
-            removed_links=removed_links,
-            pages=build.page_map(built.pdf, res) if built.pdf else None,
+        deliver.tag(built.docx, book, out, "structure-preview")
+        results = deliver.print_checks(manuscript, built, st, a, layout, removed_links, work)
+        made = samples.make_samples(
+            manuscript, st, layout, out, work, removed_links, render_pdf=not no_pdf
         )
         results += [
-            checks_more.check_fields(manuscript, built.docx),
-            checks_more.check_marks(manuscript, built.docx),
-            checks_more.check_headers_footers(manuscript, built.docx),
-            checks_more.check_numbering(manuscript, built.docx),
-            *checks_more.check_captions(
-                orig_doc,
-                out_doc,
-                labels,
-                res.figure_entries,
-                res.table_entries,
-                a,
-                built.docx,
-            ),
-            *checks_more.check_tables_more(built.docx),
-            checks_more.check_notes_numbering(built.docx),
-            checks_more.check_blank_pages(built.pdf),
-            *checks_more.check_images_more(a),
-            *checks_more.check_other_styles(built.docx, layout),
-            checks_more.check_placement(built.docx),
-            checks_more.check_reproducible(built.docx, again),
-            *checks_more.analysis_checks(a),
-            _colour(orig_doc),
-            _glyphs(out_doc, layout),
-            checker.Result(
-                "7.3",
-                "Figure numbering",
-                checker.FAILED if res.caption_conflicts else checker.PASSED,
-                False,
-                f"per chapter (Q9); {res.captions_numbered} numbers are now fields",
-            ),
-            checker.Result(
-                "7.4",
-                "Table numbering",
-                checker.PASSED,
-                False,
-                f"{len(res.table_entries)} table captions"
-                if res.table_entries
-                else "no table captions",
-            ),
-            checker.Result(
-                "7.7",
-                "Caption position",
-                checker.PASSED,
-                False,
-                "captions stay where the author put them (under the figure)",
-            ),
-            checker.Result(
-                "12.7",
-                "Previews",
-                checker.PASSED if built.pdf else checker.NOT_RUN,
-                False,
-                "page images in _internal/ — never delivered",
-            ),
             checker.Result(
                 "14.5",
                 "File names",
@@ -349,87 +212,224 @@ def preview(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
                 False,
                 "Structure_Preview.docx, Sample_pages_*.docx, report.pdf",
             ),
+            checker.Result("14.6", "What goes out", checker.PASSED, False, "listed on page 1"),
             checker.Result(
-                "14.6", "What goes out", checker.PASSED, False, "listed on page 1 of the report"
-            ),
-            checker.Result(
-                "14.7",
-                "Delivery complete",
-                checker.PASSED,
-                False,
-                "preview, sample pages and report are all there",
-            ),
-            checker.Result(
-                "15.8",
-                "After formatting",
-                checker.PASSED,
-                False,
-                "one style per kind; manual formatting see 11.7",
+                "14.7", "Delivery complete", checker.PASSED, False, "preview, samples, report"
             ),
         ]
-        results.append(checks_more.gate_result(results))
-        reasons = {
-            "4.6": "e-book only (step 4)",
-            "10.2": "optional; needs an internet connection",
-            "11.13": "paperback vs hardcover: step 4",
-            "12.3": "needs page-position analysis",
-            "12.5": "needs page-position analysis",
-            **{f"13.{n}": "e-book only (step 4)" for n in range(1, 10)},
-            **{f"16.{n}": "no manual changes in this round" for n in range(1, 6)},
-        }
-        results = checker.complete(results, reasons)
-        made = samples.make_samples(
-            manuscript, st, layout, out, work, removed_links, render_pdf=not no_pdf
+        results = deliver.finish(
+            results,
+            {
+                "4.6": "e-book only (Delivery 2)",
+                "11.13": "paperback vs hardcover: Delivery 2",
+                **{f"13.{n}": "e-book only (Delivery 2)" for n in range(1, 10)},
+            },
         )
         files = [
-            (
-                "Structure_Preview.docx",
-                "the whole book in the new layout: headings, captions "
-                "with automatic numbers, table of contents, list of figures, page numbers",
+            deliver.describe(
+                built.docx,
+                "the whole book in the new layout: headings, captions with automatic numbers, "
+                "table of contents, list of figures, page numbers",
+                built.pages,
             )
         ]
         files += [
-            (
-                s.docx.name,
+            deliver.describe(
+                s.docx,
                 f"sample pages {s.label}: body text {s.body[0]:g} pt, "
                 f"{s.body[1]:g} pt from line to line",
             )
             for s in made
         ]
         files.append(("report.pdf", "this report"))
-        title = (
-            a["structure"]["title_lines"][0] if a["structure"]["title_lines"] else manuscript.name
-        )
         html = render_delivery_html(
             a,
-            results,
+            [("Structure preview", results)],
             files,
             out.name.replace("-", " "),
-            title,
+            _title(a, manuscript),
             "Delivery 1 — structure preview and sample pages",
-            [f"Body text: choose one of the sample pages ({', '.join(s.label for s in made)})."],
+            [
+                "Body text: choose one of the sample pages "
+                f"({', '.join(s.label for s in made)}) — then book-susanne approve."
+            ],
             built.pages,
-            _changes(res, "print"),
+            deliver.changes(built.result, "print"),
         )
         (out / "report.html").write_text(html)
         if not no_pdf:
             write_pdf(html, out / "report.pdf")
-        (out / "checks.json").write_text(
-            json.dumps([r.__dict__ for r in results], indent=2, ensure_ascii=False)
-        )
-        if not checker.gate_ok(results):
-            (out / "NOT_READY.txt").write_text("content checks failed — see report\n")
+        deliver.record(out, book, 1, files, [("Structure preview", results)], layout)
         book.verify_originals()
     except Exception as exc:
-        (out / "FAILED.txt").write_text(f"{type(exc).__name__}: {exc}\n")
-        for f in out.glob("report.*"):
-            f.unlink()
-        raise click.ClickException(f"{out.name} failed: {exc}") from exc
-    n = {k: sum(1 for r in results if r.status == k) for k in ("passed", "failed", "not run")}
-    click.echo(
-        f"{out}\n  pages {built.pages} · checks {n['passed']} passed, {n['failed']} failed, "
-        f"{n['not run']} not run · gate {'OK' if checker.gate_ok(results) else 'NOT READY'}"
+        raise _failed_round(out, exc) from exc
+    _summary(out, built.pages, results)
+
+
+def _body_choice(value: str, layout: dict[str, Any]) -> tuple[float, float]:
+    """'B' (a sample-page letter) or '10.5/14' (size / line distance in pt)."""
+    variants = [tuple(v) for v in layout["body"].get("variants", [])]
+    if re.fullmatch(r"[A-Za-z]", value):
+        k = ord(value.upper()) - ord("A")
+        if not 0 <= k < len(variants):
+            raise click.BadParameter(f"no sample page {value}")
+        size, line = variants[k]
+        return float(size), float(line)
+    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*", value)
+    if not m:
+        raise click.BadParameter("give a sample-page letter (A, B, C) or size/line, e.g. 10.5/14")
+    return float(m.group(1)), float(m.group(2))
+
+
+@cli.command()
+@click.option("--book", "book_dir", type=click.Path(file_okay=False))
+@click.option("--name")
+@click.argument("round_name")
+@click.option("--by", "by", required=True, help="who approved, e.g. the client's first name")
+@click.option("--body", help="the chosen body text: sample page letter or size/line")
+def approve(
+    book_dir: str | None, name: str | None, round_name: str, by: str, body: str | None
+) -> None:
+    """Record the client's approval of a delivery (PRD O6)."""
+    book = _book(book_dir, name)
+    rdir = book.root / "rounds" / round_name
+    info_path = rdir / "round.json"
+    if not info_path.exists():
+        raise click.ClickException(f"{round_name} is not a delivery (no round.json)")
+    info = json.loads(info_path.read_text())
+    if not info.get("gate"):
+        raise click.ClickException(f"{round_name} did not pass its content checks — not approvable")
+    settings = book.settings()
+    if body:
+        size, line = _body_choice(body, book.layout())
+        settings["body"] = [size, line]
+    approvals = list(settings.get("approvals") or [])
+    approvals.append(
+        {
+            "round": round_name,
+            "delivery": info["delivery"],
+            "by": by,
+            "date": datetime.now(UTC).date().isoformat(),
+        }
     )
+    settings["approvals"] = approvals
+    book.save_settings(settings)
+    click.echo(f"approved: {round_name} (delivery {info['delivery']}) by {by}")
+
+
+@cli.command("format")
+@click.option("--book", "book_dir", type=click.Path(file_okay=False))
+@click.option("--name")
+@click.option("--no-pdf", is_flag=True, help="skip LibreOffice and the PDF report (tests)")
+def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
+    """Step 4: paperback, hardcover and e-book DOCX + checks + report (Delivery 2)."""
+    book = _book(book_dir, name)
+    settings = book.settings()
+    if not any(x.get("delivery") == 1 for x in settings.get("approvals") or []):
+        raise click.ClickException(
+            "Delivery 1 is not approved yet — book-susanne approve ROUND --by NAME --body B"
+        )
+    if not settings.get("body"):
+        raise click.ClickException(
+            "no body text chosen — book-susanne approve ROUND --by NAME --body B"
+        )
+    size, line = (float(x) for x in settings["body"])
+    st, a, layout, manuscript = _ready(book)
+    removed_links = set(settings.get("removed_links") or [])
+    out = book.new_round()
+    work = out / "_internal"
+    work.mkdir()
+    try:
+        paper = build.build(
+            manuscript,
+            out / "Paperback_Formatted.docx",
+            st,
+            layout,
+            "print",
+            work,
+            body=(size, line),
+            removed_links=removed_links,
+            render_pdf=not no_pdf,
+        )
+        hard = out / "Hardcover_Formatted.docx"
+        shutil.copy2(paper.docx, hard)
+        deliver.tag(paper.docx, book, out, "paperback")
+        deliver.tag(hard, book, out, "hardcover")
+        ebook = out / "Ebook_Formatted.docx"
+        eres = formatter.format_book(
+            manuscript, ebook, st, layout, "ebook", body=(size, line), removed_links=removed_links
+        )
+        deliver.tag(ebook, book, out, "ebook")
+
+        names = "Paperback_Formatted.docx, Hardcover_Formatted.docx, Ebook_Formatted.docx"
+        files_ok = [
+            checker.Result("14.5", "File names", checker.PASSED, False, names),
+            checker.Result("14.6", "What goes out", checker.PASSED, False, "listed on page 1"),
+            checker.Result(
+                "14.7",
+                "Delivery complete",
+                checker.PASSED,
+                False,
+                "three book files, report, settings, tool version",
+            ),
+        ]
+        p_res = deliver.print_checks(
+            manuscript, paper, st, a, layout, removed_links, work, (size, line)
+        )
+        h_res = [r for r in p_res if r.id != "12.1"]
+        h_res += [
+            deliver.kdp_pages(paper.pages, layout, "hardcover"),
+            deliver.identical_interior(paper.docx, hard),
+        ]
+        p_res = [r for r in p_res if r.id != "12.1"] + [
+            deliver.kdp_pages(paper.pages, layout, "paperback"),
+            checker.Result(
+                "11.13", "Paperback vs hardcover", checker.PASSED, False, "see the hardcover"
+            ),
+        ]
+        e_res = deliver.ebook_checks(manuscript, ebook, eres, st, a, layout, removed_links, work)
+        print_only = {"4.6": "e-book only", **{f"13.{n}": "e-book only" for n in range(1, 10)}}
+        ebook_only = {
+            "4.4": "no page numbers in an e-book",
+            "11.13": "print only",
+            **{f"11.{n}": "print only" for n in range(1, 13)},
+            **{f"12.{n}": "print only — an e-book has no fixed pages" for n in range(1, 8)},
+            "6.6": "print only",
+            "6.13": "print only — see the paperback",
+            "8.6": "print only — an e-book has no pages",
+        }
+        p_res = deliver.finish([*p_res, *files_ok], print_only)
+        h_res = deliver.finish([*h_res, *files_ok], print_only)
+        e_res = deliver.finish([*e_res, *files_ok], ebook_only)
+        files = [
+            deliver.describe(paper.docx, "paperback, 6 × 9 in", paper.pages),
+            deliver.describe(hard, "hardcover, 6 × 9 in — the same interior", paper.pages),
+            deliver.describe(ebook, "Kindle e-book"),
+            ("report.pdf", "this report"),
+            ("settings.yml, layout.yml", "the book's settings and the layout used"),
+            ("TOOL_VERSION.txt", deliver.tool_version()),
+        ]
+        html = render_delivery_html(
+            a,
+            [("Paperback", p_res), ("Hardcover", h_res), ("E-book", e_res)],
+            files,
+            out.name.replace("-", " "),
+            _title(a, manuscript),
+            "Delivery 2 — paperback, hardcover and e-book",
+            [f"Body text {size:g} pt, {line:g} pt from line to line (approved choice)."],
+            paper.pages,
+            deliver.changes(paper.result, "print"),
+        )
+        (out / "report.html").write_text(html)
+        if not no_pdf:
+            write_pdf(html, out / "report.pdf")
+        everything = [*p_res, *h_res, *e_res]
+        sets = [("Paperback", p_res), ("Hardcover", h_res), ("E-book", e_res)]
+        deliver.record(out, book, 2, files, sets, layout)
+        book.verify_originals()
+    except Exception as exc:
+        raise _failed_round(out, exc) from exc
+    _summary(out, paper.pages, everything)
 
 
 @cli.command()

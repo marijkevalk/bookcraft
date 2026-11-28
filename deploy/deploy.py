@@ -238,7 +238,7 @@ def smoke(release: Path) -> None:
 
 
 def smoke_book_susanne(release: Path) -> None:
-    """book_susanne: init, analyze and preview a made-up manuscript (PDF reports)."""
+    """book_susanne: the whole flow on a made-up manuscript (PDF reports)."""
     app = release / "book_susanne"
     if not (app / "pyproject.toml").exists():
         return
@@ -306,6 +306,16 @@ def smoke_book_susanne(release: Path) -> None:
             raise RuntimeError(
                 "book-susanne preview: content checks failed on the test book"
             )
+        approve = ["approve", "--book", book, "round-002", "--by", "smoke"]
+        approve += ["--body", "B"]
+        run([*cli, *approve], cwd=app)
+        run([*cli, "format", "--book", book], cwd=app)
+        out = work / "book" / "rounds" / "round-003"
+        for name in ("Paperback_Formatted.docx", "Ebook_Formatted.docx", "report.pdf"):
+            if not (out / name).exists():
+                raise RuntimeError(f"book-susanne format wrote no {name}")
+        if (out / "NOT_READY.txt").exists():
+            raise RuntimeError("book-susanne format: content checks failed")
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

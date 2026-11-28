@@ -7,13 +7,14 @@ import json
 import zipfile
 from pathlib import Path
 
+import click
 import pytest
 from click.testing import CliRunner
 from docx import Document
 from docx.oxml.ns import qn
 
 from book_susanne import checker, checks_more, docxread, formatter, samples, structure
-from book_susanne.cli import cli
+from book_susanne.cli import _body_choice, cli
 from book_susanne.project import load_profile
 
 ANSWERS = {"Wichtig ist dies": "text", "2.1.1 Dritte Ebene": "subchapter"}
@@ -148,7 +149,7 @@ def test_preview_command(manuscript: Path, tmp_path: Path) -> None:
     assert {"Structure_Preview.docx", "report.html", "checks.json"} <= names
     assert len([n for n in names if n.startswith("Sample_pages_")]) == 3
     assert "NOT_READY.txt" not in names
-    checks = json.loads((out / "checks.json").read_text())
+    checks = json.loads((out / "checks.json").read_text())["Structure preview"]
     ids = {c["id"] for c in checks}
     # every check appears — itself, or through its sub-checks (6.5 → 6.5.1 …)
     missing = [
@@ -163,3 +164,67 @@ def test_preview_command(manuscript: Path, tmp_path: Path) -> None:
     assert all(c["detail"] for c in not_run)  # always says why
     html = (out / "report.html").read_text()
     assert "Ready to send" in html and "Structure_Preview.docx" in html
+
+
+def test_body_choice() -> None:
+    layout = load_profile()
+    assert _body_choice("b", layout) == (10.5, 14.0)
+    assert _body_choice("11/15", layout) == (11.0, 15.0)
+    with pytest.raises(click.BadParameter):
+        _body_choice("Z", layout)
+
+
+def test_format_command(manuscript: Path, tmp_path: Path) -> None:
+    run = CliRunner()
+    book = tmp_path / "book"
+    assert run.invoke(cli, ["init", str(manuscript), "--book", str(book)]).exit_code == 0
+    for line, kind in ANSWERS.items():
+        assert run.invoke(cli, ["answer", "--book", str(book), line, kind]).exit_code == 0
+    # Delivery 2 waits for the client's approval of Delivery 1 (brief §1, O6)
+    early = run.invoke(cli, ["format", "--book", str(book), "--no-pdf"])
+    assert early.exit_code != 0 and "not approved" in early.output
+    assert run.invoke(cli, ["preview", "--book", str(book), "--no-pdf"]).exit_code == 0
+    bad = run.invoke(cli, ["approve", "--book", str(book), "round-009", "--by", "X"])
+    assert bad.exit_code != 0  # not a delivery
+    ok = run.invoke(
+        cli, ["approve", "--book", str(book), "round-001", "--by", "Client", "--body", "B"]
+    )
+    assert ok.exit_code == 0, ok.output
+    res = run.invoke(cli, ["format", "--book", str(book), "--no-pdf"])
+    assert res.exit_code == 0, res.output
+    out = book / "rounds" / "round-002"
+    names = {p.name for p in out.iterdir()}
+    assert {
+        "Paperback_Formatted.docx",
+        "Hardcover_Formatted.docx",
+        "Ebook_Formatted.docx",
+        "settings.yml",
+        "layout.yml",
+        "TOOL_VERSION.txt",
+        "round.json",
+    } <= names
+    assert "NOT_READY.txt" not in names
+    info = json.loads((out / "round.json").read_text())
+    assert info["delivery"] == 2 and info["gate"]
+    checks = json.loads((out / "checks.json").read_text())
+    assert set(checks) == {"Paperback", "Hardcover", "E-book"}
+    for name, rs in checks.items():
+        assert all(c["status"] == "passed" for c in rs if c["gate"]), name
+    by_id = {c["id"]: c for c in checks["E-book"]}
+    for cid in ("13.1", "13.2", "13.3", "13.4", "13.8", "13.9", "4.6", "5.1", "8.3"):
+        assert by_id[cid]["status"] == "passed", (cid, by_id[cid]["detail"])
+    assert {c["id"]: c for c in checks["Hardcover"]}["11.13"]["status"] == "passed"
+    # the chosen body text is in the print files; the tag says which file it is
+    paper = Document(str(out / "Paperback_Formatted.docx"))
+    assert paper.styles["Normal"].font.size.pt == 10.5
+    assert paper.core_properties.identifier.endswith("|round-002|paperback")
+    ebook = Document(str(out / "Ebook_Formatted.docx"))
+    xml = ebook.element.body.xml
+    assert "w:footerReference" not in xml and "mirrorMargins" not in ebook.settings.element.xml
+    assert not any(
+        br.get(qn("w:type")) in (None, "textWrapping") for br in ebook.element.body.iter(qn("w:br"))
+    )
+    # the space after a symbol that starts a new line stays (0.5)
+    assert any(p.text == " die erste Art mit Pfeil davor." for p in ebook.paragraphs) or any(
+        p.text.endswith(" die erste Art mit Pfeil davor.") for p in ebook.paragraphs
+    )

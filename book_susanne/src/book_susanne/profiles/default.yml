@@ -42,6 +42,7 @@ labels:
     tables_list: Tabellenverzeichnis
     sources: [Quellenverzeichnis, Literaturverzeichnis, Quellen, Literatur]
     source_line: [Quelle, Quellen]
+    page_ref: [Seite, Seiten, S.]
   en:
     figure: [Figure, Fig.]
     table: [Table]
@@ -50,9 +51,14 @@ labels:
     tables_list: List of Tables
     sources: [References, Bibliography, Sources]
     source_line: [Source, Sources]
+    page_ref: [page, pages, p., pp.]
 
 # KDP minimum inside margin by page count (KDP help "Set Trim Size, Bleed,
 # and Margins"; check the live page before a delivery — PRD I2).
+# KDP page counts per format (same page): hardcover 75-550 at 6 x 9 in.
+kdp_pages:
+  paperback: [24, 828]
+  hardcover: [75, 550]
 kdp_inside_margin_in:
   - [24, 150, 0.375]
   - [151, 300, 0.5]

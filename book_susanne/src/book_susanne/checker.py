@@ -686,9 +686,14 @@ def check_structure(expected: list[tuple[int, str]], out: docxread.Doc) -> list[
 # --- lists ------------------------------------------------------------------
 
 
-def check_lists(orig: docxread.Doc, out: docxread.Doc) -> list[Result]:
-    a = [norm(p.text) for p in orig.all_paragraphs() if p.list_item and p.text.strip()]
-    b = [norm(p.text) for p in out.all_paragraphs() if p.list_item and p.text.strip()]
+def check_lists(orig: docxread.Doc, out: docxread.Doc, mode: str = "print") -> list[Result]:
+    # in the e-book a line break inside an item became a new paragraph (0.5):
+    # the item is then its first line; the rest is compared as text (1.1, 1.5)
+    def first(t: str) -> str:
+        return t.split("\n")[0] if mode == "ebook" else t
+
+    a = [norm(first(p.text)) for p in orig.all_paragraphs() if p.list_item and p.text.strip()]
+    b = [norm(first(p.text)) for p in out.all_paragraphs() if p.list_item and p.text.strip()]
     return [
         Result(
             "5.1",
@@ -740,6 +745,9 @@ def _images(path: Path) -> list[_Img]:
     offsets: dict[str, int] = {}
     size = 0
     for p in paras:
+        ps = p.find(f"{_w('pPr')}/{_w('pStyle')}")
+        if ps is not None and GENERATED_STYLE.match(str(ps.get(_w("val")))):
+            continue  # generated lists and contents are not the book's text
         for e in p.iter(_w("t"), _w("tab"), _w("br"), _w("drawing")):
             if e.tag == _w("drawing"):
                 offsets.setdefault(tree.getpath(e), size)
@@ -892,6 +900,13 @@ def check_objects(original: Path, output: Path) -> Result:
 # --- tables -----------------------------------------------------------------
 
 
+def _cell_text(cell: Any, mode: str) -> list[str]:
+    """A cell's paragraphs — joined in the e-book, where line breaks became
+    paragraph breaks (0.5)."""
+    texts = [norm(p.text) for p in cell.paragraphs]
+    return [norm(" ".join(texts))] if mode == "ebook" else texts
+
+
 def check_tables(orig: docxread.Doc, out: docxread.Doc, ctx: Context) -> list[Result]:
     a, b = orig.tables, out.tables
     shape = [
@@ -902,7 +917,7 @@ def check_tables(orig: docxread.Doc, out: docxread.Doc, ctx: Context) -> list[Re
     cells = [
         n + 1
         for n, (x, y) in enumerate(zip(a, b, strict=False))
-        if [norm(p.text) for p in x.paragraphs] != [norm(p.text) for p in y.paragraphs]
+        if _cell_text(x, ctx.mode) != _cell_text(y, ctx.mode)
     ]
     pg = ctx.layout["page"]
     text_w = pg["trim_cm"][0] - pg["margins_cm"]["inside"] - pg["margins_cm"]["outside"]
@@ -1168,7 +1183,7 @@ def run(
     results += check_emphasis(orig_doc, out_doc, styled, ctx)
     results.append(check_symbol_fonts(orig_doc, out_doc))
     results += check_structure(expected_headings, out_doc)
-    results += check_lists(orig_doc, out_doc)
+    results += check_lists(orig_doc, out_doc, ctx.mode)
     results += check_images(original, output, ctx)
     results.append(check_objects(original, output))
     results += check_tables(orig_doc, out_doc, ctx)
@@ -1273,6 +1288,34 @@ def check_toc(
     return res
 
 
+def spacing_paragraphs(output: Path) -> int:
+    """Empty paragraphs used as spacing: no text and nothing else in them (an
+    image, text box, equation, field or note mark counts as content)."""
+    root = _xml(output)
+    objects = (
+        _w("drawing"),
+        _w("pict"),
+        _w("object"),
+        _w("fldChar"),
+        _w("sectPr"),
+        f"{{{M}}}oMath",
+        _w("footnoteReference"),
+    )
+    empty = 0
+    for p_el in root.find(_w("body")).iter(_w("p")):
+        if "".join(x.text or "" for x in p_el.iter(_w("t"))).strip():
+            continue
+        if any(p_el.find(f".//{o}") is not None for o in objects):
+            continue
+        ps = p_el.find(f"{_w('pPr')}/{_w('pStyle')}")
+        if ps is not None and str(ps.get(_w("val"))).startswith("BSGen"):
+            continue
+        if any(a.tag in (_w("txbxContent"), _w("tc")) for a in p_el.iterancestors()):
+            continue  # text boxes and table cells may be empty
+        empty += 1
+    return empty
+
+
 def check_print_layout(output: Path, ctx: Context) -> list[Result]:
     from docx import Document
 
@@ -1368,28 +1411,7 @@ def check_print_layout(output: Path, ctx: Context) -> list[Result]:
             f"{manual} paragraphs with a size set by hand" if manual else "",
         )
     )
-    root = _xml(output)
-    objects = (
-        _w("drawing"),
-        _w("pict"),
-        _w("object"),
-        _w("fldChar"),
-        _w("sectPr"),
-        f"{{{M}}}oMath",
-        _w("footnoteReference"),
-    )
-    empty = 0
-    for p_el in root.find(_w("body")).iter(_w("p")):
-        if "".join(x.text or "" for x in p_el.iter(_w("t"))).strip():
-            continue
-        if any(p_el.find(f".//{o}") is not None for o in objects):
-            continue
-        ps = p_el.find(f"{_w('pPr')}/{_w('pStyle')}")
-        if ps is not None and str(ps.get(_w("val"))).startswith("BSGen"):
-            continue
-        if any(a.tag in (_w("txbxContent"), _w("tc")) for a in p_el.iterancestors()):
-            continue  # text boxes and table cells may be empty
-        empty += 1
+    empty = spacing_paragraphs(output)
     res.append(
         Result(
             "11.8",
@@ -1447,15 +1469,20 @@ def check_ebook(output: Path) -> list[Result]:
     d = docxread.read(output)
     footers = any(not s.footer.is_linked_to_previous for s in doc.sections)
     breaks = sum(p.line_breaks for p in d.paragraphs)
-    empty = sum(1 for p in d.paragraphs if p.empty)
+    empty = spacing_paragraphs(output)
     floating = sum(1 for p in d.all_paragraphs() for i in p.images if i.floating)
     boxes = d.objects.get("text boxes", 0)
-    levels = [
-        int(m.group(2))
+    heads = [
+        (int(m.group(2)), p.text)
         for p in d.paragraphs
         if (m := re.match(r"^(heading|überschrift)\s*(\d)", p.style.lower()))
     ]
-    skipped = sum(1 for a, b in itertools.pairwise(levels) if b > a + 1)
+    jumps = [
+        f"“{norm(t)[:50]}” (level {b}) after level {a}"
+        for (a, _), (b, t) in itertools.pairwise(heads)
+        if b > a + 1
+    ]
+    skipped = len(jumps)
     mirror = doc.settings.element.find(_w("mirrorMargins")) is not None
     return [
         Result("13.1", "No print elements", FAILED if footers else PASSED, False),
@@ -1479,7 +1506,8 @@ def check_ebook(output: Path) -> list[Result]:
             "Heading order",
             FAILED if skipped else PASSED,
             False,
-            f"{skipped} skipped levels" if skipped else "",
+            f"{skipped} heading(s) skip a level — as in the manuscript" if skipped else "",
+            jumps[:8],
         ),
         Result("13.8", "No print page setup", FAILED if mirror else PASSED, False),
     ]

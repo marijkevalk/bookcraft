@@ -259,8 +259,17 @@ def _paragraph(document: Any, p_el: Any, idx: int, styles: _Styles, in_table: bo
         style_id = ps.get(qn("w:val")) if ps is not None else None
         jc = ppr.find(qn("w:jc"))
         align = jc.get(qn("w:val")) if jc is not None else None
-        list_item = ppr.find(qn("w:numPr")) is not None
-    if not list_item and style_id:
+        num = ppr.find(qn("w:numPr"))
+        list_item = num is not None
+        nid = num.find(qn("w:numId")) if num is not None else None
+        if nid is not None and nid.get(qn("w:val")) == "0":
+            off = True  # numbering switched off for this paragraph (no bullet)
+            list_item = False
+        else:
+            off = False
+    else:
+        off = False
+    if not list_item and not off and style_id:
         for st in styles._chain(style_id):
             if st.find(f"{{{W}}}pPr/{{{W}}}numPr") is not None:
                 list_item = True

@@ -937,10 +937,28 @@ def _split_leading_image(p: Any, doc: Any, style: str) -> bool:
     return False
 
 
+def _has_content(e: Any) -> bool:
+    """Visible text, an image, a text box or an equation."""
+    if "".join(t.text or "" for t in e.iter(qn("w:t"))).strip():
+        return True
+    return any(
+        e.find(f".//{tag}") is not None or e.tag == tag
+        for tag in (qn("w:drawing"), qn("w:pict"), qn("w:object"), qn("w:sym"))
+    )
+
+
 def _split_source(p: Any, doc: Any, style: str) -> Any:
     """A source after a line break inside a caption becomes its own paragraph in
     the source style (0.16): it looks the same, and the list of figures then
     shows only the caption. Returns the new paragraph, or None."""
+    return _split_at_break(p, doc, style, keep_next=True)
+
+
+def _split_at_break(p: Any, doc: Any, style: str | None, keep_next: bool = False) -> Any:
+    """Split a paragraph at its first line break that follows text: what comes
+    after becomes a new paragraph — in `style`, or with the same paragraph
+    properties (a list item's continuation without a second bullet). Returns
+    the new paragraph, or None."""
     kids = list(p)
     seen_text = False
     for n, r in enumerate(kids):
@@ -959,15 +977,22 @@ def _split_source(p: Any, doc: Any, style: str) -> Any:
         if br is None:
             continue
         rest_in_run = list(br.itersiblings())
-        after = rest_in_run and any(
-            (c.text or "").strip() for c in rest_in_run if c.tag == qn("w:t")
-        )
         later = kids[n + 1 :]
-        later_text = "".join(t.text or "" for e in later for t in e.iter(qn("w:t")))
-        if not (after or later_text.strip()):
+        if not any(_has_content(e) for e in [*rest_in_run, *later]):
             return None
         new = OxmlElement("w:p")
-        _set_style(new, doc, style)
+        if style is not None:
+            _set_style(new, doc, style)
+        else:
+            pp = p.find(qn("w:pPr"))
+            if pp is not None:
+                npp = copy.deepcopy(pp)
+                ooxml.remove_children(npp, "w:sectPr")
+                num = npp.find(qn("w:numPr"))
+                if num is not None:
+                    ooxml.remove_children(num, "w:ilvl")
+                    ooxml.child(num, "w:numId", val="0")
+                new.append(npp)
         if rest_in_run:
             tail = copy.deepcopy(r)
             for c in list(tail):
@@ -983,14 +1008,38 @@ def _split_source(p: Any, doc: Any, style: str) -> Any:
             if e.tag == qn("w:pPr"):
                 continue
             new.append(e)
-        # leading spaces of the source line went with the break
-        first_t = next(new.iter(qn("w:t")), None)
-        if first_t is not None and first_t.text:
-            first_t.text = first_t.text.lstrip()
-        Paragraph(p, doc._body).paragraph_format.keep_with_next = True
+        # leading spaces of the new line went with the break — only when the
+        # line starts with text (a space after a symbol or tab stays)
+        first = next((c for r_ in new.iter(qn("w:r")) for c in r_ if c.tag != qn("w:rPr")), None)
+        if first is not None and first.tag == qn("w:t") and first.text:
+            first.text = first.text.lstrip()
+        if keep_next:
+            Paragraph(p, doc._body).paragraph_format.keep_with_next = True
         p.addnext(new)
         return new
     return None
+
+
+def _ebook_paragraphs(doc: Any, changes: Counter[str]) -> None:
+    """E-book: every manual line break becomes a paragraph break (0.5) — headings
+    excepted (a split heading would be two headings; 13.2 reports one)."""
+    for p in list(doc.element.body.iter(qn("w:p"))):
+        if any(a.tag == qn("w:txbxContent") for a in p.iterancestors()):
+            continue
+        ps = p.find(f"{qn('w:pPr')}/{qn('w:pStyle')}")
+        style = str(ps.get(qn("w:val"))) if ps is not None else ""
+        if style.lower().startswith(("heading", "berschrift", "toc", "tableoffigures")):
+            continue
+        changes["0.14"] += _strip_edge_breaks(p)
+        cur = p
+        while (new := _split_at_break(cur, doc, None)) is not None:
+            changes["0.5"] += 1
+            # several breaks in a row: the next ones now open the new paragraph
+            changes["0.14"] += _strip_edge_breaks(new)
+            figure = new.find(f".//{qn('w:drawing')}") is not None and not _para_text(new).strip()
+            if figure and any(st.name == "BS Figure" for st in doc.styles):
+                _set_style(new, doc, "BS Figure")
+            cur = new
 
 
 def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) -> set[str]:
@@ -1121,8 +1170,10 @@ def _page_setup(section: Any, layout: dict[str, Any], mode: str) -> None:
     section.page_height = Cm(pg["trim_cm"][1])
     m = pg["margins_cm"]
     if mode == "ebook":
-        section.left_margin = section.right_margin = Cm(2.0)
-        section.top_margin = section.bottom_margin = Cm(2.0)
+        # no mirrored margins; the same text width as print, so images fit alike
+        side = (m["inside"] + m["outside"]) / 2
+        section.left_margin = section.right_margin = Cm(side)
+        section.top_margin = section.bottom_margin = Cm((m["top"] + m["bottom"]) / 2)
     else:
         section.left_margin = Cm(m["inside"])
         section.right_margin = Cm(m["outside"])
@@ -1422,6 +1473,8 @@ def format_book(
                             rp.remove(e)
 
     result.styled |= _tables(doc, roles, layout, mode)
+    if ebook:
+        _ebook_paragraphs(doc, result.changes)
     _fit_images(doc, layout, mode)
 
     # table of contents (Q6–Q8): replaces the typed one, after its title

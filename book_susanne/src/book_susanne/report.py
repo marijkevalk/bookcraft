@@ -111,13 +111,19 @@ def _decisions(a: dict[str, Any]) -> list[str]:
         )
     if p["figures_without_caption"]:
         out.append(
-            f"<b>{len(p['figures_without_caption'])} images have no caption</b>, so they "
-            "won't be numbered or appear in the list of figures. See <i>Images</i>."
+            (
+                "<b>1 image has no caption</b>, so it won't"
+                if len(p["figures_without_caption"]) == 1
+                else f"<b>{len(p['figures_without_caption'])} images have no caption</b>, "
+                "so they won't"
+            )
+            + " be numbered or appear in the list of figures. See <i>Images</i>."
         )
     low = [i for i in a["images"] if i["status"] == "low"]
     if low:
         out.append(
-            f"<b>{len(low)} images are below {a['min_image_dpi']} dpi</b> at their print size — "
+            f"<b>{len(low)} image{'s are' if len(low) != 1 else ' is'} below "
+            f"{a['min_image_dpi']} dpi</b> at their print size — "
             "better files are needed for sharp print. See <i>Images</i>."
         )
     return out
@@ -457,7 +463,7 @@ def write_pdf(html: str, output_path: Path) -> None:
 STATUS_TAG = {"passed": "okk", "failed": "low", "not run": "uncertain"}
 
 
-def _checks_section(results: list[Any]) -> str:
+def _checks_section(name: str, results: list[Any], first: bool) -> str:
     order = {"failed": 0, "not run": 1, "passed": 2}
     rows = "".join(
         f"<tr><td class='num'>{_e(r.id)}</td><td>{_e(r.title)}{' <b>[gate]</b>' if r.gate else ''}</td>"
@@ -469,11 +475,15 @@ def _checks_section(results: list[Any]) -> str:
             results, key=lambda r: (order.get(r.status, 3), tuple(int(x) for x in r.id.split(".")))
         )
     )
-    return f"""
-<h2 class="pb">Checks</h2>
-<p>Every check of the check list (PRD Appendix A), on the structure preview, against the
+    intro = (
+        """<p>Every check of the check list (PRD Appendix A), on each file, against the
 original. <b>[gate]</b> checks are about the content: if one fails, nothing goes out.
-“Not run” always says why — a check is never reported as passed unless it ran.</p>
+“Not run” always says why — a check is never reported as passed unless it ran.</p>"""
+        if first
+        else ""
+    )
+    return f"""
+<h2 class="pb">Checks — {_e(name)}</h2>{intro}
 <table><tr><th class="num">#</th><th>Check</th><th>Result</th><th>Details</th></tr>{rows}</table>
 """
 
@@ -495,7 +505,7 @@ exactly the original — the checks below prove it.</p>
 
 def render_delivery_html(
     a: dict[str, Any],
-    results: list[Any],
+    sets: list[tuple[str, list[Any]]],
     files: list[tuple[str, str]],
     round_name: str,
     title_line: str,
@@ -504,6 +514,7 @@ def render_delivery_html(
     pages: int | None,
     changes: list[tuple[str, str, int]] | None = None,
 ) -> str:
+    results = [r for _, rs in sets for r in rs]
     gate = [r for r in results if r.gate and r.status != "passed"]
     failed = [r for r in results if r.status == "failed"]
     n_pass = sum(1 for r in results if r.status == "passed")
@@ -517,17 +528,21 @@ def render_delivery_html(
         else "<div class='box decide'><h3>Not ready — do not send</h3><p>These content checks did not "
         "pass, so nothing goes out until they are fixed:</p><ul>"
         + "".join(
-            f"<li>{_e(r.id)} {_e(r.title)}: {_e(r.status)} — {_e(r.detail)}</li>" for r in gate
+            f"<li>{_e(name)}: {_e(r.id)} {_e(r.title)}: {_e(r.status)} — {_e(r.detail)}</li>"
+            for name, rs in sets
+            for r in rs
+            if r.gate and r.status != "passed"
         )
         + "</ul></div>"
     )
     decisions = _decisions(a) + [_e(n) for n in notes]
-    other_failed = [r for r in failed if not r.gate]
-    if other_failed:
-        decisions.append(
-            "<b>Layout checks to look at:</b> "
-            + ", ".join(f"{_e(r.id)} {_e(r.title)}" for r in other_failed)
-        )
+    for name, rs in sets:
+        other_failed = [r for r in rs if r.status == "failed" and not r.gate]
+        if other_failed:
+            decisions.append(
+                f"<b>Checks to look at ({_e(name)}):</b> "
+                + ", ".join(f"{_e(r.id)} {_e(r.title)}" for r in other_failed)
+            )
     dec = (
         ("<ul>" + "".join(f"<li>{d}</li>" for d in decisions) + "</ul>")
         if decisions
@@ -551,5 +566,5 @@ def render_delivery_html(
 <div class="box"><h3>Files that go out</h3><ul>{file_rows}</ul>
 <p class="small muted">All book files are editable Word documents (DOCX). Page counts come from
 LibreOffice; Word may differ by a page or two.</p></div>
-{_changes_section(changes or [])}{_checks_section(results)}{_headings(a)}{_toc(a)}{_images(a)}{_tables(a)}{_prepare(a)}{_inconsistencies(a)}{_rest(a)}
+{_changes_section(changes or [])}{"".join(_checks_section(n, rs, k == 0) for k, (n, rs) in enumerate(sets))}{_headings(a)}{_toc(a)}{_images(a)}{_tables(a)}{_prepare(a)}{_inconsistencies(a)}{_rest(a)}
 </body></html>"""

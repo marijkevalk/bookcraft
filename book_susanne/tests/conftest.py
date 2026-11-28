@@ -115,6 +115,21 @@ def _extras(doc) -> None:
             '<w:sym w:font="Wingdings" w:char="F0E0"/></w:r>'
         )
     )
+    # what real manuscripts do with line breaks (the e-book splits them, 0.5):
+    # a list item with its explanation on a second line,
+    item = doc.add_paragraph("Begriff", style="List Bullet")
+    item.add_run().add_break()
+    item.add_run("Die Erklärung des Begriffs auf der zweiten Zeile.")
+    # a new line that starts with a symbol, then a space,
+    p = doc.add_paragraph("Zwei Arten:")
+    p.add_run().add_break()
+    p._p.append(
+        parse_xml(
+            f'<w:r {nsdecls("w")}><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings"/></w:rPr>'
+            '<w:sym w:font="Wingdings" w:char="F0E0"/></w:r>'
+        )
+    )
+    p.add_run(" die erste Art mit Pfeil davor.")
 
 
 def make_manuscript(path: Path) -> Path:
@@ -161,6 +176,8 @@ def make_manuscript(path: Path) -> Path:
     for r, row in enumerate(table.rows):
         for c, cell in enumerate(row.cells):
             cell.text = f"Zelle {r}.{c}"
+    table.cell(2, 1).paragraphs[0].add_run().add_break()  # a break inside a cell
+    table.cell(2, 1).paragraphs[0].add_run("zweite Zeile")
     second = doc.add_table(rows=2, cols=2)  # numbered as a figure by the author
     second.cell(0, 0).text = "Jahr 1"
     _para(doc, "Abbildung 1.2: Eine Tabelle mit Abbildungs-Unterschrift", size=11, bold=True)
@@ -181,6 +198,12 @@ def make_manuscript(path: Path) -> Path:
     _para(doc, "Glossar", size=18, bold=True)
     glossary = doc.add_table(rows=2, cols=2)  # a list: needs no title
     glossary.cell(0, 0).text = "Begriff"
+    # text, two line breaks, then a small image in the same paragraph (last, so
+    # the other images keep their order)
+    p = doc.add_paragraph("Ein Satz vor einem kleinen Bild:")
+    p.add_run().add_break()
+    p.add_run().add_break()
+    p.add_run().add_picture(str(_png(tmp / "dot.png", 300, 300)), width=Cm(1.0))
     # Word's own page-number block in the footer (a content control with a frame)
     ftr = doc.sections[0].footer._element
     for p in list(ftr):

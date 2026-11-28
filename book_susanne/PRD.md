@@ -188,7 +188,7 @@ are ready.
 
 → **Delivery 1** (the brief's first stop): structure preview + sample pages + **the report** (analysis findings, heading table, check results). Wait for the client's approval.
 
-4. **Full format** — the three DOCX files.
+4. **Full format** — the three DOCX files. — **built 2026-11-28**: `book-susanne approve ROUND --by NAME --body B` records the client's approval and body-text choice (O6); `book-susanne format` then writes the three files, the report, the settings and the tool version. Tried on the real-manuscript copy: content checks pass on all three.
 
 → **Delivery 2** (the brief's second stop): the three DOCX files + **the report** (summary, page counts, heading table, check results) + settings file and tool version. Wait for the client's approval.
 
@@ -316,7 +316,7 @@ Status per question: **open**, **asked**, or **decided** (with the answer).
 
 - **I1 Page rendering** — **decided 2026-11-27:** the tool runs on Marijke's server, and LibreOffice runs there under the hood (with Source Sans Pro installed), so all page checks always run. Users install nothing.
 - **I1b Access** — **decided 2026-11-27:** a web page on Marijke's server at `kdp-formatter.marijkevalk.nl` with its own password, not the shared Opus login (decided 2026-11-28; F12) — the tool has to ask questions, which a one-shot command like format-book can't.
-- **I2 Hardcover rules** — found so far: 6 × 9 is a regular KDP trim size; bleed adds 3.2 mm on every side (page 6.125 × 9.25 in); minimum margins depend on the page count. Not yet confirmed: KDP's hardcover minimum page count and any hardcover-specific margins — Claude checks KDP's live pages before Delivery 2. — research
+- **I2 Hardcover rules** — **checked 2026-11-28** on KDP's live help page ("Set Trim Size, Bleed, and Margins"): 6 × 9 in is a hardcover trim size; hardcover takes 75–550 pages (black ink, white or cream paper); the margin table is the same as for paperback (inside 0.375–0.875 in by page count, outside at least 0.25 in without bleed). So the hardcover interior is the paperback's (Q20); 11.13 checks they are identical, 12.1 checks the page range per format.
 - **I3 Shared code with `romans/`** — **decided 2026-11-27:** fully independent; copy the few pieces we need, so a change here can never break Kristiaan's format-book.
 - **I5 Planning** — the brief (§12) asks when the sample pages and the three DOCX files will be delivered. — decide later (once the analysis step is built).
 - **I6 Web page code** — **decided 2026-11-28:** its own folder `web/` at the repo root, next to `romans/` and `book_susanne/` — a thin front end that calls both apps' commands.

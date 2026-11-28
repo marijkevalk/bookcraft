@@ -27,6 +27,8 @@ from book_susanne.checker import (
 )
 from book_susanne.structure import caption_regex, norm
 
+R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+SYMBOLS = ("symbol", "wingdings", "webdings", "zapf dingbats", "marlett", "cambria math")
 GENERATED_INSTR = ("TOC", "PAGE", "NUMPAGES", "SEQ", "SECTIONPAGES")
 OUR_MARKS = ("_Toc", "_Fig_bs_", "_GoBack", "_Ref")
 
@@ -169,6 +171,8 @@ def _num_seq(path: Path) -> list[tuple[str, str]]:
             continue
         nid = num.find(_w("numId"))
         lvl = num.find(_w("ilvl"))
+        if nid is not None and nid.get(_w("val")) == "0":
+            continue  # numbering switched off: a list item's continuation (e-book)
         out.append(
             (
                 str(nid.get(_w("val")) if nid is not None else ""),
@@ -511,6 +515,97 @@ def check_placement(output: Path) -> Result:
     )
 
 
+def check_ebook_links(output: Path) -> Result:
+    """13.3: contents and list entries jump to their place; outside links use
+    a valid address."""
+    from docx import Document
+
+    doc = Document(str(output))
+    body = doc.element.body
+    marks = {str(b.get(_w("name"))) for b in body.iter(_w("bookmarkStart"))}
+    dead, bad = [], []
+    for h in body.iter(_w("hyperlink")):
+        anchor = h.get(_w("anchor"))
+        rid = h.get(f"{{{R_NS}}}id")
+        if anchor is not None and anchor not in marks:
+            dead.append(anchor)
+        if rid:
+            target = str(doc.part.rels[rid].target_ref) if rid in doc.part.rels else ""
+            if not re.match(r"^(https?://|mailto:)", target):
+                bad.append(target)
+    ok = not dead and not bad
+    return Result(
+        "13.3",
+        "Links",
+        PASSED if ok else FAILED,
+        False,
+        "every link leads somewhere"
+        if ok
+        else f"{len(dead)} internal link(s) without a target, {len(bad)} invalid address(es)",
+        (dead + bad)[:8],
+    )
+
+
+def check_page_refs(original: Path, labels: dict[str, Any]) -> Result:
+    """13.7: page references mean nothing in an e-book — reported, never changed."""
+    words = "|".join(re.escape(w) for w in labels.get("page_ref", []))
+    found: list[str] = []
+    if words:
+        rx = re.compile(rf"(?<!\w)(?:{words})\s*\d+")
+        for p in docxread.read(original).all_paragraphs():
+            found += [m.group(0) for m in rx.finditer(norm(p.text))]
+    found += [
+        i
+        for i, _ in _fields(_part(original, "word/document.xml"))
+        if i.upper().startswith("PAGEREF")
+    ]
+    return Result(
+        "13.7",
+        "Page-number references",
+        FAILED if found else PASSED,
+        False,
+        f"{len(found)} page reference(s) — they don't fit an e-book; the text is unchanged"
+        if found
+        else "no page references in the text",
+        found[:8],
+    )
+
+
+def check_reader_choice(output: Path, layout: dict[str, Any]) -> Result:
+    """13.9: no font or size set by hand on body text, so the reader's own
+    settings work."""
+    root = _part(output, "word/document.xml")
+    forced = 0
+    body = root.find(_w("body"))
+    started = False  # body text starts at the first chapter; the title page keeps its sizes
+    for r in body.iter(_w("r")):
+        if not started:
+            p = next((a for a in r.iterancestors() if a.tag == _w("p")), None)
+            ps = p.find(f"{_w('pPr')}/{_w('pStyle')}") if p is not None else None
+            started = ps is not None and str(ps.get(_w("val"))).lower() in (
+                "heading1",
+                "berschrift1",
+            )
+            if not started:
+                continue
+        rp = r.find(_w("rPr"))
+        if rp is None or not "".join(t.text or "" for t in r.iter(_w("t"))).strip():
+            continue
+        rf = rp.find(_w("rFonts"))
+        font = (rf.get(_w("ascii")) or "") if rf is not None else ""
+        if rp.find(_w("sz")) is not None or (font and not font.lower().startswith(SYMBOLS)):
+            forced += 1
+    return Result(
+        "13.9",
+        "Reader's choice",
+        FAILED if forced else PASSED,
+        False,
+        f"{forced} piece(s) of text with a font or size set by hand"
+        if forced
+        else "fonts and sizes come from the styles only",
+    )
+
+
 def gate_result(results: list[Result]) -> Result:
     ok = gate_ok(results)
     bad = [r.id for r in results if r.gate and r.status != PASSED]
@@ -528,6 +623,7 @@ __all__ = [
     "analysis_checks",
     "check_blank_pages",
     "check_captions",
+    "check_ebook_links",
     "check_fields",
     "check_headers_footers",
     "check_images_more",
@@ -535,7 +631,9 @@ __all__ = [
     "check_notes_numbering",
     "check_numbering",
     "check_other_styles",
+    "check_page_refs",
     "check_placement",
+    "check_reader_choice",
     "check_reproducible",
     "check_tables_more",
     "gate_result",
