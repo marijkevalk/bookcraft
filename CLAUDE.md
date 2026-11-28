@@ -7,7 +7,7 @@
 - `romans/` — romance formatter + manuscript analysis. Own `CLAUDE.md`, own uv project.
 - `book_susanne/` — non-fiction book layout (paperback, hardcover, Kindle e-book DOCX).
   Client specs: `book_susanne/docs/client-specs.md`; requirements: `book_susanne/PRD.md`.
-- `deploy/` — the automatic deploy (`deploy.py`), stdlib only.
+- `deploy/` — server operations, stdlib only: the automatic deploy (`deploy.py`) and the nightly book backup (`backup.py`).
 
 Run every `uv` command from inside the app's folder.
 
@@ -24,3 +24,10 @@ Run every `uv` command from inside the app's folder.
 ## Rules
 
 - This repo is public: never commit manuscripts or client deliverables (`book_susanne/manuscript/` is gitignored).
+
+## Book backup (PRD O7)
+
+- `deploy/backup.py` (Opus routine, nightly): `/srv/bookcraft/books` → encrypted rclone remote
+  `BOOKCRAFT_BOOKS_BACKUP_REMOTE` (OneDrive `Backups/bookcraft-books`), one dated snapshot per night,
+  pruned 7 daily / 4 weekly / 12 monthly. `--restore-test` (weekly) pulls the newest back and checks
+  every original's checksum. Key in `/root/opus/.env` (kept safe by Opus's secrets backup).

@@ -232,7 +232,7 @@ Opus routine (`config/routines`), like the other scheduled jobs on the server.
 - **O4 — Reporting to Marijke.** Failed jobs, failed smoke tests and switched-back deploys are reported to Marijke as a note in her Opus inbox.
 - **O5 — Upload safety** (F12). Only `.docx` is accepted (no macro files), with a size limit; every file is checked before processing. The password is stored hashed; login attempts are limited.
 - **O6 — Approvals.** The client's approval of each delivery is recorded in the book's settings (date, by whom). The print PDFs (F11) are only made after Delivery 2 is approved (brief §1, stop rule).
-- **O7 — Retention and backup** — book projects stay until Marijke deletes them (or the user, through the web page). They are backed up like Memoria: nightly, encrypted, off the server to OneDrive, with 7 daily, 4 weekly and 12 monthly copies, covered by the weekly restore test (I8).
+- **O7 — Retention and backup** — book projects stay until Marijke deletes them (or the user, through the web page). They are backed up like Memoria: nightly, encrypted, off the server to OneDrive, with 7 daily, 4 weekly and 12 monthly copies, covered by the weekly restore test (I8). — **built 2026-11-28**: `deploy/backup.py`, its own encrypted OneDrive folder and a weekly restore test that checks every original's checksum.
 - **O8 — Correction rounds** — every round is kept; manual changes in a delivered file are carried into the next version (F13, I9).
 
 ## Acceptance criteria
