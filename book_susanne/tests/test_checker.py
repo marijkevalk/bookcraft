@@ -18,7 +18,7 @@ from docx.shared import Cm, Pt
 from docx.text.paragraph import Paragraph
 from lxml import etree
 
-from book_susanne import checker, docxread, structure
+from book_susanne import checker, docxread, formatter, structure
 from book_susanne.project import load_profile
 from book_susanne.structure import LEVEL, norm
 
@@ -424,6 +424,9 @@ def test_ebook_mode_line_breaks_become_paragraphs(
     Paragraph(new, doc._body).runs[0].text = "zweite Zeile"
     for r in Paragraph(new, doc._body).runs[1:]:
         r.text = ""
+    for q in list(doc.paragraphs):  # every other line break too (the caption's source)
+        while formatter._split_source(q._p, doc, "Normal") is not None:
+            pass
     out = tmp_path / "ebook.docx"
     doc.save(str(out))
     ctx, _, _ = context(manuscript)

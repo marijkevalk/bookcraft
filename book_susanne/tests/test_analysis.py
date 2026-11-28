@@ -81,7 +81,9 @@ def test_captions_source_lines_and_images(manuscript: Path) -> None:
     assert "1418 px" in low["advice"]  # 300 dpi at its 12.0 cm print width
     assert wide["wider_than_text"] and wide["caption"] is None
     assert wide["final_cm"][0] == pytest.approx(12.69, abs=0.01)
-    assert len(a["prepare"]["figures_without_caption"]) == 1
+    nocap = a["prepare"]["figures_without_caption"]
+    assert len(nocap) == 2  # the wide image and the small one inside running text
+    assert "2.1 Zweiter Teil" in nocap[1]["where"]
 
 
 def test_tables_titles_figure_captions_and_lists(manuscript: Path) -> None:

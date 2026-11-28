@@ -201,11 +201,13 @@ def _classify(p: Para, b: float, front: bool) -> tuple[str, str, str]:
     return "text", "rule", ""
 
 
-def _is_source_line(t: str, labels: dict[str, Any], p: Para, st: Structure) -> bool:
-    """A short line right under a caption that names a source ("… Quelle: …")."""
-    if not st.captions or p.idx - st.captions[-1].idx > 3 or len(t) > 300:
+def _is_source_line(t: str, labels: dict[str, Any], p: Para, body: float) -> bool:
+    """The line right under a caption that names a source ("… Quelle: …") or is
+    set smaller than the body text ("Eigene Darstellung", 8 pt)."""
+    if len(t) > 600:
         return False
-    return any(re.search(rf"\b{re.escape(w)}\s*:", t) for w in labels.get("source_line", []))
+    names = any(re.search(rf"\b{re.escape(w)}\s*:", t) for w in labels.get("source_line", []))
+    return names or (0 < p.size < body - 0.25 and not p.bold)
 
 
 def detect(doc: Doc, labels: dict[str, Any], answers: dict[str, str]) -> Structure:
@@ -243,6 +245,7 @@ def detect(doc: Doc, labels: dict[str, Any], answers: dict[str, str]) -> Structu
     skip = set(st.title_lines) | set(st.toc_entries) | {st.toc_title}
 
     front = True
+    after_caption = False  # the previous non-empty paragraph was a caption
     for p in paras:
         if p.idx in skip:
             continue
@@ -251,14 +254,20 @@ def detect(doc: Doc, labels: dict[str, Any], answers: dict[str, str]) -> Structu
         for kind, rx in caps.items():
             m = rx.match(t)
             if m and len(t) <= 1200:
-                cap = Caption(p.idx, kind, m.group("label"), m.group("num"), m.group("text"))
+                # the caption's own text stops at a line break; a source may follow
+                head = rx.match(norm(p.text.split("\n")[0]))
+                text = head.group("text") if head else m.group("text")
+                cap = Caption(p.idx, kind, m.group("label"), m.group("num"), text)
                 break
         if cap:
             st.captions.append(cap)
+            after_caption = True
             continue
-        if _is_source_line(t, labels, p, st):
+        if after_caption and _is_source_line(t, labels, p, b):
             st.source_lines.append(p.idx)
+            after_caption = False
             continue
+        after_caption = False
         kind, how, reason = _classify(p, b, front)
         key = keys.get(p.idx, t)
         if key in answers and answers[key] in KINDS:

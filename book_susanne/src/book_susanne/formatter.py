@@ -1,0 +1,1532 @@
+"""The formatter (PRD F6): restyle a copy of the manuscript in place.
+
+It never retypes text. It applies styles, page setup, fields and layout; the
+only changes to the text layer are the allowed changes of Appendix A
+section 0 (styles, empty paragraphs, page breaks, caption numbers as fields,
+generated lists, language tags, links removed on purpose, a space after a
+heading number becoming a tab for the hanging indent).
+"""
+
+from __future__ import annotations
+
+import copy
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from docx import Document
+from docx.enum.style import WD_STYLE_TYPE
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import Cm, Emu, Pt
+from docx.text.paragraph import Paragraph
+
+from book_susanne import ooxml
+from book_susanne.structure import Structure, norm
+
+WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+SYMBOL_FONTS = ("symbol", "wingdings", "webdings", "zapf dingbats", "marlett", "cambria math")
+SPLIT_SOURCE_STYLE = "BS Caption Source"
+_NUMBERED = re.compile(r"^(\d+(?:\.\d+)*\.?)( +)(\S)")
+_NUMERIC_CELL = re.compile(r"^[\s\d.,%€$£+\-–−()x×/]*\d[\s\d.,%€$£+\-–−()x×/]*$")
+
+
+@dataclass
+class FormatResult:
+    path: Path
+    headings: list[tuple[int, str]]  # (level, text) in the output, for the checker
+    styled: set[str]  # paragraph texts whose look an agreed style sets
+    removed_paragraphs: list[str]  # norm text, removed on purpose (typed TOC entries)
+    caption_conflicts: list[str] = field(default_factory=list)  # 7.5
+    captions_numbered: int = 0
+    toc_entries: list[tuple[int, str, str]] = field(default_factory=list)  # level, text, bookmark
+    figure_entries: list[tuple[str, str]] = field(default_factory=list)  # caption text, bookmark
+    table_entries: list[tuple[str, str]] = field(default_factory=list)
+    number_tabs: set[str] = field(default_factory=set)  # headings whose number gap became a tab
+    split_sources: set[str] = field(default_factory=set)  # caption sources now their own line
+    list_titles: list[str] = field(default_factory=list)  # lists of figures/tables at the back
+    changes: Counter[str] = field(default_factory=Counter)  # allowed change id → count (PRD 0.x)
+
+
+# --------------------------------------------------------------------------- #
+# Styles
+# --------------------------------------------------------------------------- #
+
+
+def _font(el: Any, name: str) -> None:
+    rpr = el.get_or_add_rPr()
+    rf = rpr.find(qn("w:rFonts"))
+    if rf is None:
+        rf = OxmlElement("w:rFonts")
+        rpr.insert(0, rf)
+    for k in list(rf.attrib):
+        del rf.attrib[k]
+    for attr in ("ascii", "hAnsi", "cs", "eastAsia"):
+        rf.set(qn(f"w:{attr}"), name)
+
+
+def _para_style(
+    doc: Any,
+    name: str,
+    base: str | None = None,
+    *,
+    size: float,
+    font: str,
+    bold: bool = False,
+    italic: bool | None = None,
+    before: float = 0,
+    after: float = 0,
+    line: float | None = None,
+    exact: bool = False,
+    align: Any = None,
+    keep_next: bool = False,
+    keep_lines: bool = False,
+    page_break: bool = False,
+    outline: int | None = None,
+    hyphenate: bool = True,
+    left_cm: float | None = None,
+    first_cm: float | None = None,
+    lang: str | None = None,
+) -> Any:
+    styles = doc.styles
+    try:
+        st = styles[name]
+    except KeyError:
+        st = styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
+    el = st.element
+    # start from a clean definition: what we don't set must not linger
+    for tag in ("w:pPr", "w:rPr"):
+        for old in el.findall(qn(tag)):
+            el.remove(old)
+    if base:
+        st.base_style = styles[base]
+    else:
+        st.base_style = None
+    _font(el, font)
+    st.font.size = Pt(size)
+    st.font.bold = bold
+    if italic is not None:
+        st.font.italic = italic
+    rpr = el.get_or_add_rPr()
+    ooxml.child(rpr, "w:color", ooxml.RPR_ORDER, val="auto")
+    if lang:
+        ooxml.child(rpr, "w:lang", ooxml.RPR_ORDER, val=lang)
+    pf = st.paragraph_format
+    pf.space_before = Pt(before)
+    pf.space_after = Pt(after)
+    if line is not None:
+        pf.line_spacing = Pt(line) if exact else line
+        if exact:
+            pf.line_spacing_rule = WD_LINE_SPACING.EXACTLY
+    else:
+        pf.line_spacing = 1.0
+    if align is not None:
+        pf.alignment = align
+    pf.keep_with_next = keep_next
+    pf.keep_together = keep_lines
+    pf.page_break_before = page_break
+    pf.widow_control = True
+    if left_cm is not None:
+        pf.left_indent = Cm(left_cm)
+    if first_cm is not None:
+        pf.first_line_indent = Cm(first_cm)
+    ppr = el.get_or_add_pPr()
+    if not hyphenate:
+        ooxml.child(ppr, "w:suppressAutoHyphens", ooxml.PPR_ORDER)
+    if outline is not None:
+        ooxml.child(ppr, "w:outlineLvl", ooxml.PPR_ORDER, val=str(outline))
+    st.hidden = False
+    st.quick_style = True
+    return st
+
+
+def _char_style(doc: Any, name: str) -> Any:
+    try:
+        return doc.styles[name]
+    except KeyError:
+        return doc.styles.add_style(name, WD_STYLE_TYPE.CHARACTER)
+
+
+def _table_style(doc: Any, font: str, size: float) -> str:
+    """A table style with all lines and a bold header row (Q12)."""
+    name = "BS Table"
+    try:
+        st = doc.styles[name]
+    except KeyError:
+        st = doc.styles.add_style(name, WD_STYLE_TYPE.TABLE)
+    el = st.element
+    for tag in ("w:pPr", "w:rPr", "w:tblPr", "w:tblStylePr"):
+        for old in el.findall(qn(tag)):
+            el.remove(old)
+    tblpr = OxmlElement("w:tblPr")
+    borders = OxmlElement("w:tblBorders")
+    for side in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        b = OxmlElement(f"w:{side}")
+        b.set(qn("w:val"), "single")
+        b.set(qn("w:sz"), "4")
+        b.set(qn("w:space"), "0")
+        b.set(qn("w:color"), "000000")
+        borders.append(b)
+    tblpr.append(borders)
+    mar = OxmlElement("w:tblCellMar")
+    for side, w in (("left", "85"), ("right", "85")):
+        m = OxmlElement(f"w:{side}")
+        m.set(qn("w:w"), w)
+        m.set(qn("w:type"), "dxa")
+        mar.append(m)
+    tblpr.append(mar)
+    el.append(tblpr)
+    first = OxmlElement("w:tblStylePr")
+    first.set(qn("w:type"), "firstRow")
+    rpr = OxmlElement("w:rPr")
+    b = OxmlElement("w:b")
+    rpr.append(b)
+    first.append(rpr)
+    el.append(first)
+    return str(el.get(qn("w:styleId")))
+
+
+def setup_styles(
+    doc: Any, layout: dict[str, Any], mode: str, body: tuple[float, float] | None = None
+) -> dict[str, str]:
+    """Create / redefine every style the book uses. Returns role → style name."""
+    font = layout["font"]
+    lang = layout.get("language", "de-DE")
+    size, line = body or (layout["body"]["size_pt"], layout["body"]["line_pt"])
+    pg = layout["page"]
+    text_h_pt = (pg["trim_cm"][1] - pg["margins_cm"]["top"] - pg["margins_cm"]["bottom"]) * 28.3465
+    justify = (
+        WD_ALIGN_PARAGRAPH.JUSTIFY
+        if layout["body"]["align"] == "justify"
+        else WD_ALIGN_PARAGRAPH.LEFT
+    )
+    ebook = mode == "ebook"
+
+    # document defaults: the font explicitly (not the theme), size, language
+    root = doc.styles.element
+    rpr_default = root.find(f"{qn('w:docDefaults')}/{qn('w:rPrDefault')}/{qn('w:rPr')}")
+    if rpr_default is not None:
+        rf = rpr_default.find(qn("w:rFonts"))
+        if rf is None:
+            rf = OxmlElement("w:rFonts")
+            rpr_default.insert(0, rf)
+        for k in list(rf.attrib):
+            del rf.attrib[k]
+        for attr in ("ascii", "hAnsi", "cs", "eastAsia"):
+            rf.set(qn(f"w:{attr}"), font)
+        ooxml.child(rpr_default, "w:sz", ooxml.RPR_ORDER, val=str(int(size * 2)))
+        ooxml.child(rpr_default, "w:lang", ooxml.RPR_ORDER, val=lang)
+
+    normal = next(
+        (
+            s
+            for s in doc.styles
+            if s.type == WD_STYLE_TYPE.PARAGRAPH and s.element.get(qn("w:default")) in ("1", "true")
+        ),
+        doc.styles["Normal"],
+    )
+    roles: dict[str, str] = {}
+    _para_style(
+        doc,
+        normal.name,
+        None,
+        size=size,
+        font=font,
+        after=layout["body"]["after_pt"],
+        line=None if ebook else line,
+        exact=not ebook,
+        align=justify,
+        lang=lang,
+    )
+    roles["body"] = normal.name
+    ch, sub, subh = layout["chapter"], layout["subchapter"], layout["subheading"]
+    _para_style(
+        doc,
+        "Heading 1",
+        normal.name,
+        size=ch["size_pt"],
+        font=font,
+        bold=True,
+        italic=False,
+        before=0,
+        after=ch.get("after_pt", 18),
+        align=WD_ALIGN_PARAGRAPH.LEFT,
+        keep_next=True,
+        keep_lines=True,
+        page_break=ebook and ch.get("new_page", True),
+        outline=0,
+        hyphenate=False,
+    )
+    _para_style(
+        doc,
+        "Heading 2",
+        normal.name,
+        size=sub["size_pt"],
+        font=font,
+        bold=True,
+        italic=False,
+        before=sub["before_pt"],
+        after=sub["after_pt"],
+        align=WD_ALIGN_PARAGRAPH.LEFT,
+        keep_next=True,
+        keep_lines=True,
+        outline=1,
+        hyphenate=False,
+    )
+    _para_style(
+        doc,
+        "Heading 3",
+        normal.name,
+        size=subh["size_pt"],
+        font=font,
+        bold=True,
+        italic=False,
+        before=subh["before_pt"],
+        after=subh["after_pt"],
+        align=WD_ALIGN_PARAGRAPH.LEFT,
+        keep_next=True,
+        keep_lines=True,
+        outline=2,
+        hyphenate=False,
+    )
+    roles.update(h1="Heading 1", h2="Heading 2", h3="Heading 3")
+    # an empty spacer starts each chapter on a new page, a quarter page down (Q1, Q2);
+    # space-before at the top of a page is dropped by some layout engines
+    _para_style(
+        doc,
+        "BS Gen Spacer",
+        normal.name,
+        size=1,
+        font=font,
+        before=0,
+        after=0,
+        line=max(1.0, text_h_pt * ch.get("start_offset_page", 0.25)),
+        exact=True,
+        keep_next=True,
+        page_break=ch.get("new_page", True),
+        hyphenate=False,
+    )
+    roles["spacer"] = "BS Gen Spacer"
+    cap = layout["caption"]
+    _para_style(
+        doc,
+        "Caption",
+        normal.name,
+        size=cap["size_pt"],
+        font=font,
+        after=8,
+        line=None,
+        align=WD_ALIGN_PARAGRAPH.LEFT,
+        hyphenate=False,
+    )
+    roles["caption"] = "Caption"
+    _para_style(
+        doc,
+        "BS Source",
+        normal.name,
+        size=cap["source_size_pt"],
+        font=font,
+        after=8,
+        line=None,
+        align=WD_ALIGN_PARAGRAPH.LEFT,
+    )
+    roles["source"] = "BS Source"
+    # a source split off its caption at the line break (0.16): looks the same,
+    # but its own style tells the checker it was one paragraph in the original
+    _para_style(
+        doc,
+        SPLIT_SOURCE_STYLE,
+        "BS Source",
+        size=cap["source_size_pt"],
+        font=font,
+        after=8,
+        line=None,
+        align=WD_ALIGN_PARAGRAPH.LEFT,
+    )
+    roles["caption_source"] = SPLIT_SOURCE_STYLE
+    _para_style(
+        doc,
+        "BS Figure",
+        normal.name,
+        size=size,
+        font=font,
+        before=6,
+        after=4,
+        line=None,
+        align=WD_ALIGN_PARAGRAPH.CENTER,
+        keep_next=True,
+    )
+    roles["figure"] = "BS Figure"
+    tab = layout["table"]
+    _para_style(
+        doc,
+        "BS Table Text",
+        normal.name,
+        size=tab["size_pt"],
+        font=font,
+        after=0,
+        line=None,
+        align=WD_ALIGN_PARAGRAPH.LEFT,
+    )
+    roles["table_text"] = "BS Table Text"
+    roles["table"] = _table_style(doc, font, tab["size_pt"])
+    lst = layout["list"]
+    _para_style(
+        doc,
+        "List Paragraph",
+        normal.name,
+        size=size,
+        font=font,
+        after=lst["between_pt"],
+        line=None if ebook else line,
+        exact=not ebook,
+        align=justify,
+    )
+    roles["list"] = "List Paragraph"
+    _para_style(
+        doc,
+        "footnote text",
+        normal.name,
+        size=layout["footnote"]["size_pt"],
+        font=font,
+        after=0,
+        line=None,
+        align=justify,
+    )
+    src = layout["sources"]
+    _para_style(
+        doc,
+        "BS Sources",
+        normal.name,
+        size=src["size_pt"],
+        font=font,
+        after=4,
+        line=None,
+        align=WD_ALIGN_PARAGRAPH.LEFT,
+        left_cm=0.75 if src.get("hanging_indent") else None,
+        first_cm=-0.75 if src.get("hanging_indent") else None,
+    )
+    roles["sources"] = "BS Sources"
+    _para_style(
+        doc,
+        "BS Imprint",
+        normal.name,
+        size=9,
+        font=font,
+        after=4,
+        line=None,
+        align=WD_ALIGN_PARAGRAPH.LEFT,
+    )
+    roles["imprint"] = "BS Imprint"
+    _para_style(
+        doc,
+        "BS Front Title",
+        normal.name,
+        size=16,
+        font=font,
+        bold=True,
+        before=text_h_pt * 0.25,
+        after=18,
+        align=WD_ALIGN_PARAGRAPH.CENTER,
+        keep_next=True,
+        page_break=True,
+        hyphenate=False,
+    )
+    roles["front_title"] = "BS Front Title"
+    _para_style(
+        doc,
+        "BS Front Text",
+        normal.name,
+        size=12,
+        font=font,
+        after=8,
+        line=None,
+        align=WD_ALIGN_PARAGRAPH.CENTER,
+    )
+    roles["front_text"] = "BS Front Text"
+    _para_style(
+        doc,
+        "BS Register Title",
+        normal.name,
+        size=ch["size_pt"],
+        font=font,
+        bold=True,
+        before=0,
+        after=18,
+        align=WD_ALIGN_PARAGRAPH.LEFT,
+        keep_next=True,
+        page_break=True,
+        hyphenate=False,
+    )
+    roles["register_title"] = "BS Register Title"
+    _para_style(
+        doc,
+        "BS Gen Register Title",
+        normal.name,
+        size=ch["size_pt"],
+        font=font,
+        bold=True,
+        before=0,
+        after=18,
+        align=WD_ALIGN_PARAGRAPH.LEFT,
+        keep_next=True,
+        page_break=True,
+        hyphenate=False,
+    )
+    roles["gen_title"] = "BS Gen Register Title"
+    for lvl, indent in ((1, 0.0), (2, 0.5)):
+        st = _para_style(
+            doc,
+            f"toc {lvl}",
+            normal.name,
+            size=size,
+            font=font,
+            bold=(lvl == 1),
+            after=2 if lvl == 2 else 4,
+            before=4 if lvl == 1 else 0,
+            line=None,
+            align=WD_ALIGN_PARAGRAPH.LEFT,
+            left_cm=indent,
+            hyphenate=False,
+        )
+        _right_tab(st, layout, dots=True)
+    st = _para_style(
+        doc,
+        "table of figures",
+        normal.name,
+        size=size,
+        font=font,
+        after=2,
+        line=None,
+        align=WD_ALIGN_PARAGRAPH.LEFT,
+        hyphenate=False,
+    )
+    _right_tab(st, layout, dots=True)
+    _para_style(doc, "Footer", normal.name, size=9, font=font, after=0, line=None)
+    _char_style(doc, "Hyperlink")
+    return roles
+
+
+def _right_tab(st: Any, layout: dict[str, Any], dots: bool) -> None:
+    pg = layout["page"]
+    width_cm = pg["trim_cm"][0] - pg["margins_cm"]["inside"] - pg["margins_cm"]["outside"]
+    ppr = st.element.get_or_add_pPr()
+    tabs = ooxml.child(ppr, "w:tabs", ooxml.PPR_ORDER)
+    for old in list(tabs):
+        tabs.remove(old)
+    t = OxmlElement("w:tab")
+    t.set(qn("w:val"), "right")
+    if dots:
+        t.set(qn("w:leader"), "dot")
+    t.set(qn("w:pos"), str(int(width_cm * 566.93)))
+    tabs.append(t)
+
+
+# --------------------------------------------------------------------------- #
+# Paragraph-level work
+# --------------------------------------------------------------------------- #
+
+KEEP_RUN_PROPS = {
+    "b",
+    "bCs",
+    "i",
+    "iCs",
+    "caps",
+    "smallCaps",
+    "strike",
+    "dstrike",
+    "vanish",
+    "color",
+    "highlight",
+    "u",
+    "vertAlign",
+    "lang",
+    "rStyle",
+    "rFonts",
+    "shd",
+}
+
+
+def _clean_run(r: Any, lang: str, keep_size: bool = False) -> None:
+    """Manual font and size go (styles take over, 0.2); emphasis stays; symbol fonts stay."""
+    rp = r.find(qn("w:rPr"))
+    if rp is None:
+        return
+    rf = rp.find(qn("w:rFonts"))
+    if rf is not None:
+        fonts = " ".join(str(v) for v in rf.attrib.values()).lower()
+        if not any(s in fonts for s in SYMBOL_FONTS):
+            rp.remove(rf)
+    for tag in ("sz", "szCs", "kern", "spacing", "w", "position"):
+        if keep_size and tag in ("sz", "szCs"):
+            continue
+        for el in rp.findall(qn(f"w:{tag}")):
+            rp.remove(el)
+    lg = rp.find(qn("w:lang"))
+    if lg is not None:
+        lg.set(qn("w:val"), lang)
+
+
+def _clean_paragraph(p: Any, keep: tuple[str, ...] = ()) -> None:
+    """Drop manual paragraph formatting so the style decides (0.2)."""
+    pp = p.find(qn("w:pPr"))
+    if pp is None:
+        return
+    for tag in (
+        "spacing",
+        "ind",
+        "jc",
+        "keepNext",
+        "keepLines",
+        "pageBreakBefore",
+        "widowControl",
+        "contextualSpacing",
+        "outlineLvl",
+        "suppressAutoHyphens",
+        "tabs",
+        "snapToGrid",
+        "adjustRightInd",
+    ):
+        if tag in keep:
+            continue
+        for el in pp.findall(qn(f"w:{tag}")):
+            pp.remove(el)
+    prp = pp.find(qn("w:rPr"))
+    if prp is not None:
+        for tag in ("rFonts", "sz", "szCs"):
+            for el in prp.findall(qn(f"w:{tag}")):
+                prp.remove(el)
+
+
+def _style_name(p: Any, doc: Any) -> str:
+    style = Paragraph(p, doc._body).style
+    return str(style.name) if style is not None and style.name else ""
+
+
+def _keep_list_numbering(p: Any, doc: Any) -> bool:
+    """A list item stays a list item when its style changes: numbering that came
+    from the old style is copied onto the paragraph first (5.1)."""
+    pp = p.find(qn("w:pPr"))
+    if pp is not None and pp.find(qn("w:numPr")) is not None:
+        return True
+    style = Paragraph(p, doc._body).style
+    while style is not None:
+        num = style.element.find(f"{qn('w:pPr')}/{qn('w:numPr')}")
+        if num is not None:
+            import copy as _copy
+
+            ooxml.ppr(p).append(_copy.deepcopy(num))
+            ooxml.sort_children(ooxml.ppr(p), ooxml.PPR_ORDER)
+            return True
+        style = style.base_style
+    return False
+
+
+def _para_text(p: Any) -> str:
+    """A paragraph's visible text the way the checker reads it: line breaks and
+    tabs as whitespace, text boxes and deleted text left out."""
+    out: list[str] = []
+    for r in p.iter(qn("w:r")):
+        if r.getparent().tag == qn("w:del") or any(
+            a.tag == qn("w:txbxContent") for a in r.iterancestors()
+        ):
+            continue
+        for c in r:
+            tag = ooxml._local(c)
+            if tag == "t":
+                out.append(c.text or "")
+            elif tag in ("br", "cr") and c.get(qn("w:type")) not in ("page", "column"):
+                out.append("\n")
+            elif tag == "tab":
+                out.append("\t")
+            elif tag == "noBreakHyphen":
+                out.append("\u2011")
+    return "".join(out)
+
+
+def _merge_label_runs(p: Any, label_end: int) -> None:
+    """Join the plain text runs that make up a caption's label ('Abbildung 3.4:')
+    into one, so its number can become a field even when Word split it."""
+    runs = _text_runs(p)
+    pos = 0
+    group: list[Any] = []
+    for r in runs:
+        rt = "".join(t.text or "" for t in r.findall(qn("w:t")))
+        if pos >= label_end:
+            break
+        if not ooxml.plain_text_run(r):
+            return
+        group.append(r)
+        pos += len(rt)
+    if len(group) < 2:
+        return
+    first = group[0]
+    texts = ["".join(t.text or "" for t in r.findall(qn("w:t"))) for r in group]
+    for t in first.findall(qn("w:t")):
+        first.remove(t)
+    t_el = OxmlElement("w:t")
+    t_el.set(qn("xml:space"), "preserve")
+    t_el.text = "".join(texts)
+    first.append(t_el)
+    for r in group[1:]:
+        r.getparent().remove(r)
+
+
+def _set_style(p: Any, doc: Any, name: str) -> None:
+    Paragraph(p, doc._body).style = doc.styles[name]
+
+
+def _strip_edge_breaks(p: Any) -> int:
+    """Line breaks at the very start or end of a paragraph are layout artefacts."""
+    removed = 0
+
+    def runs() -> list[Any]:
+        return [r for r in p.iter(qn("w:r"))]
+
+    for edge in (0, -1):
+        while True:
+            rs = [
+                r
+                for r in runs()
+                if any(
+                    ooxml._local(c)
+                    in (
+                        "t",
+                        "br",
+                        "tab",
+                        "drawing",
+                        "sym",
+                        "fldChar",
+                        "instrText",
+                        "footnoteReference",
+                        "pict",
+                    )
+                    for c in r
+                )
+            ]
+            if not rs:
+                break
+            r = rs[edge]
+            content = [c for c in r if ooxml._local(c) != "rPr"]
+            target = content[edge] if content else None
+            if (
+                target is not None
+                and ooxml._local(target) == "br"
+                and target.get(qn("w:type")) in (None, "textWrapping")
+            ):
+                r.remove(target)
+                removed += 1
+                continue
+            if (
+                target is not None
+                and ooxml._local(target) == "t"
+                and not (target.text or "").strip("  ")
+                and len(content) == 1
+            ):
+                break
+            break
+    return removed
+
+
+def _remove_page_breaks(p: Any) -> int:
+    n = 0
+    for br in list(p.iter(qn("w:br"))):
+        if br.get(qn("w:type")) == "page":
+            br.getparent().remove(br)
+            n += 1
+    return n
+
+
+def _is_empty(el: Any) -> bool:
+    if el.tag != qn("w:p"):
+        return False
+    if "".join(t.text or "" for t in el.iter(qn("w:t"))).strip():
+        return False
+    for tag in (
+        "w:drawing",
+        "w:pict",
+        "w:object",
+        "w:footnoteReference",
+        "w:endnoteReference",
+        "w:sym",
+        "w:fldChar",
+    ):
+        if el.find(f".//{qn(tag)}") is not None:
+            return False
+    pp = el.find(qn("w:pPr"))
+    if pp is not None and pp.find(qn("w:sectPr")) is not None:
+        return False
+    math = "{http://schemas.openxmlformats.org/officeDocument/2006/math}oMath"
+    return el.find(f".//{math}") is None
+
+
+def _text_runs(p: Any) -> list[Any]:
+    return [r for r in p.iter(qn("w:r")) if r.find(qn("w:t")) is not None]
+
+
+def _number_to_tab(p: Any) -> bool:
+    """'3.1 Titel' → '3.1<tab>Titel' for the hanging indent (Q3). Only when the
+    number and the gap sit in one plain run."""
+    for r in _text_runs(p):
+        t = r.find(qn("w:t"))
+        if t is None or not ooxml.plain_text_run(r):
+            return False
+        text = t.text or ""
+        if not text.strip():
+            continue
+        m = _NUMBERED.match(text)
+        if not m:
+            return False
+        number = m.group(1)
+        rest = text[m.end(2) :]
+        t.text = number
+        tab = OxmlElement("w:tab")
+        r.append(tab)
+        t2 = OxmlElement("w:t")
+        t2.set(qn("xml:space"), "preserve")
+        t2.text = rest
+        r.append(t2)
+        return True
+    return False
+
+
+def _hanging(p: Any, number: str, size_pt: float) -> None:
+    """Indent so a second heading line starts under the text, not the number."""
+    width_cm = max(0.9, (len(number) + 1) * size_pt * 0.55 / 28.3465)
+    pf = ooxml.ppr(p)
+    ind = ooxml.child(pf, "w:ind", ooxml.PPR_ORDER)
+    ind.set(qn("w:left"), str(int(width_cm * 566.93)))
+    ind.set(qn("w:hanging"), str(int(width_cm * 566.93)))
+    tabs = ooxml.child(pf, "w:tabs", ooxml.PPR_ORDER)
+    t = OxmlElement("w:tab")
+    t.set(qn("w:val"), "left")
+    t.set(qn("w:pos"), str(int(width_cm * 566.93)))
+    tabs.append(t)
+
+
+def _caption(
+    p: Any,
+    doc: Any,
+    label_words: list[str],
+    seq_name: str,
+    expected: str,
+    chapter: str | None,
+    conflicts: list[str],
+    restart: bool,
+) -> bool:
+    """Bold label, regular text (Q10); the typed number becomes a SEQ field that
+    shows the same number — only if it does (7.5). Source after a line break: 8 pt."""
+    runs = _text_runs(p)
+    text = "".join("".join(t.text or "" for t in r.findall(qn("w:t"))) for r in runs)
+    lead = len(text) - len(text.lstrip())
+    words = "|".join(re.escape(w) for w in label_words)
+    m = re.match(rf"\s*(?:{words})\s*(\d+(?:\.\d+)*)?\s*[:.\-–—]?", text)
+    if not m:
+        return False
+    label_end = m.end()
+    number = m.group(1)
+    _merge_label_runs(p, label_end)
+    runs = _text_runs(p)
+    # bold label, regular rest — split runs at the label end
+    pos = 0
+    for r in runs:
+        rt = "".join(t.text or "" for t in r.findall(qn("w:t")))
+        start, end = pos, pos + len(rt)
+        pos = end
+        if start < label_end < end and ooxml.plain_text_run(r):
+            second = ooxml.split_run(r, label_end - start)
+            _bold(r, True)
+            _bold(second, False)
+        elif end <= label_end:
+            _bold(r, True)
+        else:
+            _bold(r, False)
+    numbered = False
+    if number and chapter is not None:
+        parts = number.split(".")
+        if len(parts) == 2 and parts[0] == chapter and parts[1] == expected:
+            numbered = _number_field(p, number, parts[1], seq_name, lead, restart)
+            if not numbered:
+                conflicts.append(
+                    f"“{norm(text)[:60]}” — the number is split over several "
+                    "pieces of formatting, so it stays typed"
+                )
+        else:
+            conflicts.append(
+                f"“{norm(text)[:60]}” — the automatic number would be "
+                f"{chapter}.{expected}; left as typed"
+            )
+    return numbered
+
+
+def _bold(r: Any, on: bool) -> None:
+    rp = ooxml.rpr(r)
+    for tag in ("b", "bCs"):
+        el = rp.find(qn(f"w:{tag}"))
+        if el is None:
+            el = OxmlElement(f"w:{tag}")
+            rp.append(el)
+        el.set(qn("w:val"), "1" if on else "0")
+    ooxml.sort_children(rp, ooxml.RPR_ORDER)
+
+
+def _number_field(
+    p: Any, number: str, seq_value: str, seq_name: str, lead: int, restart: bool
+) -> bool:
+    """Replace the typed sequence part of 'x.y' by a SEQ field showing 'y'."""
+    for r in _text_runs(p):
+        t = r.find(qn("w:t"))
+        if t is None:
+            continue
+        text = t.text or ""
+        i = text.find(number)
+        if i < 0 or not ooxml.plain_text_run(r):
+            continue
+        cut = i + len(number) - len(seq_value)
+        tail_start = i + len(number)
+        before, after = text[:cut], text[tail_start:]
+        t.text = before
+        props = r.find(qn("w:rPr"))
+        # the chapter's first field restarts the count explicitly: Word and
+        # LibreOffice both honour \r (LibreOffice ignores the \s chapter switch)
+        reset = f" \\r {seq_value}" if restart else ""
+        new = ooxml.field_runs(f"SEQ {seq_name} \\* ARABIC{reset}", seq_value, props)
+        anchor = r
+        for el in new:
+            anchor.addnext(el)
+            anchor = el
+        if after:
+            anchor.addnext(ooxml.run(after, props))
+        return True
+    return False
+
+
+def _split_leading_image(p: Any, doc: Any, style: str) -> bool:
+    """An image at the start of a caption's paragraph, then a line break, then the
+    caption: the image moves into its own figure paragraph above (0.16), so it is
+    centred like every other figure and the caption stays a caption."""
+    kids = list(p)
+    lead: list[Any] = []
+    for r in kids:
+        if r.tag == qn("w:pPr"):
+            continue
+        if "".join(x.text or "" for x in r.iter(qn("w:t"))).strip():
+            return False  # text before any break: the image is inside the caption text
+        brs = [c for c in r.iter(qn("w:br")) if c.get(qn("w:type")) in (None, "textWrapping")]
+        if brs and any(e.find(f".//{qn('w:drawing')}") is not None for e in [*lead, r]):
+            new = OxmlElement("w:p")
+            _set_style(new, doc, style)
+            for e in lead:
+                new.append(e)
+            if r.find(f".//{qn('w:drawing')}") is not None:
+                for b in brs:
+                    b.getparent().remove(b)
+                new.append(r)
+            else:
+                for b in brs:
+                    b.getparent().remove(b)
+                if not any(c.tag != qn("w:rPr") for c in r):
+                    p.remove(r)
+            p.addprevious(new)
+            return True
+        lead.append(r)
+    return False
+
+
+def _split_source(p: Any, doc: Any, style: str) -> Any:
+    """A source after a line break inside a caption becomes its own paragraph in
+    the source style (0.16): it looks the same, and the list of figures then
+    shows only the caption. Returns the new paragraph, or None."""
+    kids = list(p)
+    seen_text = False
+    for n, r in enumerate(kids):
+        if r.tag != qn("w:r"):
+            seen_text = seen_text or bool("".join(x.text or "" for x in r.iter(qn("w:t"))).strip())
+            continue
+        br = None
+        for c in r:
+            if c.tag == qn("w:t") and (c.text or "").strip():
+                seen_text = True
+            elif (
+                seen_text and c.tag == qn("w:br") and c.get(qn("w:type")) in (None, "textWrapping")
+            ):
+                br = c
+                break
+        if br is None:
+            continue
+        rest_in_run = list(br.itersiblings())
+        after = rest_in_run and any(
+            (c.text or "").strip() for c in rest_in_run if c.tag == qn("w:t")
+        )
+        later = kids[n + 1 :]
+        later_text = "".join(t.text or "" for e in later for t in e.iter(qn("w:t")))
+        if not (after or later_text.strip()):
+            return None
+        new = OxmlElement("w:p")
+        _set_style(new, doc, style)
+        if rest_in_run:
+            tail = copy.deepcopy(r)
+            for c in list(tail):
+                if c.tag != qn("w:rPr"):
+                    tail.remove(c)
+            for c in rest_in_run:
+                tail.append(c)  # moves them out of the caption's run
+            new.append(tail)
+        r.remove(br)
+        if not any(c.tag != qn("w:rPr") for c in r):
+            p.remove(r)
+        for e in later:
+            if e.tag == qn("w:pPr"):
+                continue
+            new.append(e)
+        # leading spaces of the source line went with the break
+        first_t = next(new.iter(qn("w:t")), None)
+        if first_t is not None and first_t.text:
+            first_t.text = first_t.text.lstrip()
+        Paragraph(p, doc._body).paragraph_format.keep_with_next = True
+        p.addnext(new)
+        return new
+    return None
+
+
+def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) -> set[str]:
+    """All tables: the agreed table style, header row repeating and bold (Q12).
+    Returns the header cells' texts (their bold is the agreed style's)."""
+    header_texts: set[str] = set()
+    pg = layout["page"]
+    text_w_twips = int(
+        (pg["trim_cm"][0] - pg["margins_cm"]["inside"] - pg["margins_cm"]["outside"]) * 566.93
+    )
+    for tbl in doc.element.body.iter(qn("w:tbl")):
+        tblpr = tbl.find(qn("w:tblPr"))
+        if tblpr is None:
+            tblpr = OxmlElement("w:tblPr")
+            tbl.insert(0, tblpr)
+        for old in tblpr.findall(qn("w:tblStyle")) + tblpr.findall(qn("w:tblBorders")):
+            tblpr.remove(old)
+        ts = OxmlElement("w:tblStyle")
+        ts.set(qn("w:val"), roles["table"])
+        tblpr.insert(0, ts)
+        look = tblpr.find(qn("w:tblLook"))
+        if look is None:
+            look = OxmlElement("w:tblLook")
+            tblpr.append(look)
+        look.set(qn("w:firstRow"), "1")
+        look.set(qn("w:val"), "0020")
+        # no cell borders that override the style's lines
+        for tc_borders in list(tbl.iter(qn("w:tcBorders"))):
+            tc_borders.getparent().remove(tc_borders)
+        # fit the text width
+        grid = tbl.find(qn("w:tblGrid"))
+        cols = grid.findall(qn("w:gridCol")) if grid is not None else []
+        total = sum(int(c.get(qn("w:w")) or 0) for c in cols)
+        if total > text_w_twips and total:
+            for c in cols:
+                c.set(qn("w:w"), str(int(int(c.get(qn("w:w")) or 0) * text_w_twips / total)))
+            tw = tblpr.find(qn("w:tblW"))
+            if tw is not None:
+                tw.set(qn("w:w"), str(text_w_twips))
+                tw.set(qn("w:type"), "dxa")
+        rows = tbl.findall(qn("w:tr"))
+        for n, tr in enumerate(rows):
+            trpr = tr.find(qn("w:trPr"))
+            if trpr is None:
+                trpr = OxmlElement("w:trPr")
+                tr.insert(0, trpr)
+            for old in trpr.findall(qn("w:cantSplit")) + trpr.findall(qn("w:tblHeader")):
+                trpr.remove(old)
+            if mode != "ebook":
+                trpr.append(OxmlElement("w:cantSplit"))
+                if n == 0 and len(rows) > 1:
+                    trpr.append(OxmlElement("w:tblHeader"))
+            if n == 0 and len(rows) > 1:
+                for r in tr.iter(qn("w:r")):
+                    if r.find(qn("w:t")) is not None:
+                        _bold(r, True)
+                for cp in tr.iter(qn("w:p")):
+                    t = norm("".join(x.text or "" for x in cp.iter(qn("w:t"))))
+                    if t:
+                        header_texts.add(t)
+        for p in tbl.iter(qn("w:p")):
+            _clean_paragraph(p)
+            for r in p.iter(qn("w:r")):
+                _clean_run(r, layout.get("language", "de-DE"))
+            _set_style(p, doc, roles["table_text"])
+            text = "".join(t.text or "" for t in p.iter(qn("w:t")))
+            if text.strip() and _NUMERIC_CELL.match(text):
+                Paragraph(p, doc._body).paragraph_format.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    return header_texts
+
+
+def _fit_images(doc: Any, layout: dict[str, Any], mode: str) -> None:
+    pg = layout["page"]
+    text_w = Cm(pg["trim_cm"][0] - pg["margins_cm"]["inside"] - pg["margins_cm"]["outside"])
+    for ext in doc.element.body.iter(f"{{{WP}}}extent"):
+        cx, cy = int(ext.get("cx") or 0), int(ext.get("cy") or 0)
+        if cx > text_w and cx:
+            ncx, ncy = int(text_w), int(cy * text_w / cx)
+            ext.set("cx", str(ncx))
+            ext.set("cy", str(ncy))
+            holder = ext.getparent()
+            for a_ext in holder.iter(f"{{{A}}}ext"):
+                if a_ext.get("cx") and a_ext.getparent().tag == f"{{{A}}}xfrm":
+                    a_ext.set("cx", str(ncx))
+                    a_ext.set("cy", str(ncy))
+
+
+def _settings(doc: Any, mode: str) -> None:
+    s = doc.settings.element
+    for tag in (
+        "w:mirrorMargins",
+        "w:evenAndOddHeaders",
+        "w:autoHyphenation",
+        "w:updateFields",
+        "w:doNotAutoCompressPictures",
+        "w:embedTrueTypeFonts",
+    ):
+        for old in s.findall(qn(tag)):
+            s.remove(old)
+    if mode != "ebook":
+        s.append(OxmlElement("w:mirrorMargins"))
+        s.append(OxmlElement("w:evenAndOddHeaders"))
+        s.append(OxmlElement("w:embedTrueTypeFonts"))
+    ah = OxmlElement("w:autoHyphenation")
+    s.append(ah)
+    uf = OxmlElement("w:updateFields")
+    uf.set(qn("w:val"), "true")
+    s.append(uf)
+    s.append(OxmlElement("w:doNotAutoCompressPictures"))
+    compat = s.find(qn("w:compat"))
+    if compat is None:
+        compat = OxmlElement("w:compat")
+        s.append(compat)
+    for cs in compat.findall(qn("w:compatSetting")):
+        if cs.get(qn("w:name")) == "compatibilityMode":
+            compat.remove(cs)
+    cs = OxmlElement("w:compatSetting")
+    cs.set(qn("w:name"), "compatibilityMode")
+    cs.set(qn("w:uri"), "http://schemas.microsoft.com/office/word")
+    cs.set(qn("w:val"), "15")
+    compat.append(cs)
+    ooxml.sort_children(s, ooxml.SETTINGS_ORDER)
+
+
+def _page_setup(section: Any, layout: dict[str, Any], mode: str) -> None:
+    pg = layout["page"]
+    section.page_width = Cm(pg["trim_cm"][0])
+    section.page_height = Cm(pg["trim_cm"][1])
+    m = pg["margins_cm"]
+    if mode == "ebook":
+        section.left_margin = section.right_margin = Cm(2.0)
+        section.top_margin = section.bottom_margin = Cm(2.0)
+    else:
+        section.left_margin = Cm(m["inside"])
+        section.right_margin = Cm(m["outside"])
+        section.top_margin = Cm(m["top"])
+        section.bottom_margin = Cm(m["bottom"])
+    section.gutter = Emu(0)
+    section.header_distance = Cm(0.6)
+    section.footer_distance = Cm(0.6)
+
+
+def _page_number_footer(footer: Any, align: Any, style: str) -> None:
+    """The footer holds only our page number: the original's own page-number
+    blocks (content controls, frames, tables) go, or the number shows twice.
+    Text in the original's footers is checked separately (1.11)."""
+    ftr = footer._element
+    for el in list(ftr):
+        if el.tag in (qn("w:p"), qn("w:tbl"), qn("w:sdt")):
+            ftr.remove(el)
+    p = footer.add_paragraph(style=style)
+    p.alignment = align
+    for el in ooxml.field_runs("PAGE", "1"):
+        p._p.append(el)
+
+
+def _bookmark_id(doc: Any) -> int:
+    ids = [int(b.get(qn("w:id")) or 0) for b in doc.element.body.iter(qn("w:bookmarkStart"))]
+    return max(ids, default=0) + 1
+
+
+def _toc_paragraphs(
+    doc: Any, instr: str, entries: list[tuple[str, str, str]], pages: dict[str, int], ebook: bool
+) -> list[Any]:
+    """The field and a pre-filled result: (style, text, bookmark) per entry.
+
+    The result is what LibreOffice and Word show until the field is updated;
+    Word updates it on opening (updateFields)."""
+    if not entries:
+        entries = [("toc 1", "—", "")]
+    out = []
+    for n, (style, text, mark) in enumerate(entries):
+        p = OxmlElement("w:p")
+        _set_style(p, doc, style)
+        if n == 0:
+            p.append(ooxml.fld_char("begin"))
+            p.append(ooxml.instr_run(instr))
+            p.append(ooxml.fld_char("separate"))
+        holder = p
+        if mark:
+            h = OxmlElement("w:hyperlink")
+            h.set(qn("w:anchor"), mark)
+            h.set(qn("w:history"), "1")
+            p.append(h)
+            holder = h
+        holder.append(ooxml.run(text))
+        if not ebook:
+            tab_run = OxmlElement("w:r")
+            tab_run.append(OxmlElement("w:tab"))
+            holder.append(tab_run)
+            holder.append(ooxml.run(str(pages.get(mark, "")) if mark else ""))
+        if n == len(entries) - 1:
+            p.append(ooxml.fld_char("end"))
+        out.append(p)
+    return out
+
+
+def _gen_title(doc: Any, text: str, roles: dict[str, str]) -> Any:
+    p = OxmlElement("w:p")
+    _set_style(p, doc, roles["gen_title"])
+    p.append(ooxml.run(text))
+    return p
+
+
+# --------------------------------------------------------------------------- #
+# The run
+# --------------------------------------------------------------------------- #
+
+
+def format_book(
+    original: Path,
+    out: Path,
+    st: Structure,
+    layout: dict[str, Any],
+    mode: str = "print",
+    *,
+    body: tuple[float, float] | None = None,
+    removed_links: set[str] | None = None,
+    pages: dict[str, int] | None = None,
+) -> FormatResult:
+    """Restyle a copy of `original` into `out` for `mode` ('print' or 'ebook').
+
+    `pages` maps bookmarks to page numbers from a rendering, to pre-fill the
+    table of contents and lists; `body` overrides the body size / line for the
+    sample-page variants."""
+    doc = Document(str(original))
+    ebook = mode == "ebook"
+    lang = layout.get("language", "de-DE")
+    roles = setup_styles(doc, layout, mode, body)
+    labels = layout["labels"].get(lang.split("-")[0].lower()) or layout["labels"]["de"]
+    removed_links = removed_links or set()
+    pages = pages or {}
+    children = list(doc.element.body.iterchildren())
+    heads = {h.idx: h for h in st.headings}
+    caps = {c.idx: c for c in st.captions}
+    first = st.first_chapter if st.first_chapter is not None else 0
+    toc = set(st.toc_entries)
+    title_lines = set(st.title_lines)
+    result = FormatResult(out, [], set(), [])
+    sources_section = False
+    source_words = {norm(w).lower().rstrip(":") for w in labels.get("sources", [])}
+    chapter_no: str | None = None
+    seq: dict[str, int] = {"figure": 0, "table": 0}
+    fielded: set[str] = set()  # sequences that already have a field in this chapter
+    bid = _bookmark_id(doc)
+    front_started = False
+    after_front_title = False
+    toc_anchor = None
+
+    for idx, el in enumerate(children):
+        if el.tag == qn("w:tbl"):
+            continue
+        if el.tag != qn("w:p"):
+            continue
+        text = norm(_para_text(el))
+        result.changes["0.6"] += _remove_page_breaks(el)
+        if idx in toc:
+            if text:
+                result.removed_paragraphs.append(text)
+                result.changes["0.11"] += 1
+            el.getparent().remove(el)
+            continue
+        if _is_empty(el):
+            el.getparent().remove(el)
+            result.changes["0.3"] += 1
+            continue
+        result.changes["0.14"] += _strip_edge_breaks(el)
+        if idx == st.toc_title:
+            after_front_title = False
+            _clean_paragraph(el)
+            for r in el.iter(qn("w:r")):
+                _clean_run(r, lang)
+            _set_style(el, doc, roles["register_title"])
+            toc_anchor = el
+            result.styled.add(text)
+            continue
+        h = heads.get(idx)
+        if h is not None:
+            for r in el.iter(qn("w:r")):
+                _clean_run(r, lang)
+            _clean_paragraph(el)
+            if idx < first:
+                _set_style(el, doc, roles["front_title"])
+                result.styled.add(text)
+                after_front_title = True
+                continue
+            style = {"chapter": "h1", "part": "h1", "subchapter": "h2", "subheading": "h3"}[h.kind]
+            _set_style(el, doc, roles[style])
+            level = {"h1": 1, "h2": 2, "h3": 3}[style]
+            result.headings.append((level, text))
+            result.styled.add(text)
+            if level == 1 and not ebook:
+                spacer = OxmlElement("w:p")
+                _set_style(spacer, doc, roles["spacer"])
+                el.addprevious(spacer)
+            if level == 1:
+                m = re.match(r"^(\d+)\.", text)
+                chapter_no = m.group(1) if m else None
+                seq = {"figure": 0, "table": 0}
+                fielded = set()
+                sources_section = text.lower().rstrip(":") in source_words
+            if level == 2 and layout["subchapter"].get("hanging_indent") and not ebook:
+                m = _NUMBERED.match(text)
+                if m and _number_to_tab(el):
+                    _hanging(el, m.group(1), layout["subchapter"]["size_pt"])
+                    result.number_tabs.add(text)
+            if level <= 2:
+                mark = f"_Toc_bs_{bid}"
+                ooxml.bookmark(el, mark, bid)
+                bid += 1
+                result.toc_entries.append((level, text, mark))
+            continue
+        c = caps.get(idx)
+        if c is not None:
+            for r in el.iter(qn("w:r")):
+                _clean_run(r, lang)
+            _clean_paragraph(el)
+            result.changes["0.16"] += _split_leading_image(el, doc, roles["figure"])
+            _set_style(el, doc, roles["caption"])
+            result.styled.add(text)
+            if c.number:
+                seq[c.kind] += 1
+            seq_name = (
+                (labels.get("figure") or ["Abbildung"])[0].rstrip(".")
+                if c.kind == "figure"
+                else (labels.get("table") or ["Tabelle"])[0].rstrip(".")
+            )
+            label_words = labels.get(c.kind, [])
+            expected = str(seq[c.kind]) if c.number else ""
+            if _caption(
+                el,
+                doc,
+                label_words,
+                seq_name,
+                expected,
+                chapter_no if c.number else None,
+                result.caption_conflicts,
+                seq_name not in fielded,
+            ):
+                result.captions_numbered += 1
+                fielded.add(seq_name)
+            src = _split_source(el, doc, roles["caption_source"])
+            if src is not None:
+                result.changes["0.16"] += 1
+                text = norm(_para_text(el))
+                result.styled.add(text)
+                result.split_sources.add(norm(_para_text(src)))
+            if c.number:
+                mark = f"_Fig_bs_{bid}"
+                ooxml.bookmark(el, mark, bid)
+                bid += 1
+                (result.figure_entries if c.kind == "figure" else result.table_entries).append(
+                    (text, mark)
+                )
+            continue
+        if idx in st.source_lines:
+            for r in el.iter(qn("w:r")):
+                _clean_run(r, lang)
+            _clean_paragraph(el)
+            _set_style(el, doc, roles["source"])
+            continue
+        if el.find(f".//{qn('w:drawing')}") is not None and not text:
+            # a paragraph holding only images; an image inside running text
+            # stays in its body-text paragraph
+            for r in el.iter(qn("w:r")):
+                _clean_run(r, lang)
+            _clean_paragraph(el)
+            _set_style(el, doc, roles["figure"])
+            continue
+        if idx < first:
+            # front matter: title page keeps its sizes; the rest is the imprint
+            keep_size = idx in title_lines
+            for r in el.iter(qn("w:r")):
+                _clean_run(r, lang, keep_size=keep_size)
+            if idx in title_lines:
+                # large type on the title page: line spacing follows the size
+                sp = ooxml.child(ooxml.ppr(el), "w:spacing", ooxml.PPR_ORDER)
+                sp.set(qn("w:line"), "240")
+                sp.set(qn("w:lineRule"), "auto")
+                continue
+            _clean_paragraph(el, keep=("jc",))
+            if after_front_title:
+                _set_style(el, doc, roles["front_text"])
+                continue
+            _set_style(el, doc, roles["imprint"])
+            if not front_started:
+                Paragraph(el, doc._body).paragraph_format.page_break_before = True
+                front_started = True
+            continue
+        # body text and lists
+        for r in el.iter(qn("w:r")):
+            _clean_run(r, lang)
+        list_item = _keep_list_numbering(el, doc)
+        _clean_paragraph(el)
+        if sources_section and not list_item:
+            _set_style(el, doc, roles["sources"])
+        elif list_item or _style_name(el, doc) == "List Paragraph":
+            _set_style(el, doc, roles["list"])
+        else:
+            _set_style(el, doc, roles["body"])
+
+    # last item of each list gets the normal space after it (Q13)
+    body_ps = [e for e in doc.element.body.iterchildren() if e.tag == qn("w:p")]
+    for n, p in enumerate(body_ps):
+        if _style_name(p, doc) == "List Paragraph":
+            nxt = body_ps[n + 1] if n + 1 < len(body_ps) else None
+            if nxt is None or _style_name(nxt, doc) != "List Paragraph":
+                Paragraph(p, doc._body).paragraph_format.space_after = Pt(
+                    layout["list"]["after_pt"]
+                )
+
+    # links: removed on purpose go; in print, link styling goes (Q22)
+    for h in list(doc.element.body.iter(qn("w:hyperlink"))):
+        rid = h.get(qn("r:id"))
+        if not rid:
+            continue  # internal links (table of contents) stay as they are
+        target = str(doc.part.rels[rid].target_ref) if rid in doc.part.rels else ""
+        runs = [r for r in h if r.tag == qn("w:r")]
+        if target in removed_links:
+            for r in runs:
+                h.addprevious(r)
+            h.getparent().remove(h)
+        if target in removed_links or not ebook:
+            for r in runs:
+                rp = r.find(qn("w:rPr"))
+                if rp is not None:
+                    for tag in ("rStyle", "color", "u"):
+                        for e in rp.findall(qn(f"w:{tag}")):
+                            rp.remove(e)
+
+    result.styled |= _tables(doc, roles, layout, mode)
+    _fit_images(doc, layout, mode)
+
+    # table of contents (Q6–Q8): replaces the typed one, after its title
+    toc_instr = 'TOC \\o "1-2" \\h \\z \\u' + (" \\n" if ebook else "")
+    entries = [
+        ("toc 1" if lvl == 1 else "toc 2", txt, mark) for lvl, txt, mark in result.toc_entries
+    ]
+    toc_ps = _toc_paragraphs(doc, toc_instr, entries, pages, ebook)
+    if toc_anchor is None:
+        # no typed table of contents: a generated title right before the book starts
+        first_h1 = next(
+            (
+                p
+                for p in doc.element.body.iterchildren()
+                if p.tag == qn("w:p") and _style_name(p, doc).lower() == "heading 1"
+            ),
+            None,
+        )
+        if first_h1 is not None:
+            toc_anchor = _gen_title(doc, (labels.get("toc") or ["Contents"])[0], roles)
+            first_h1.addprevious(toc_anchor)
+    if toc_anchor is not None:
+        anchor = toc_anchor
+        for p in toc_ps:
+            anchor.addnext(p)
+            anchor = p
+    # lists of figures and tables at the back (Q8)
+    final_sect = doc.element.body.find(qn("w:sectPr"))
+    fig_label = (labels.get("figure") or ["Abbildung"])[0].rstrip(".")
+    tab_label = (labels.get("table") or ["Tabelle"])[0].rstrip(".")
+    for title, label, items in (
+        (labels.get("figures_list", "List of Figures"), fig_label, result.figure_entries),
+        (labels.get("tables_list", "List of Tables"), tab_label, result.table_entries),
+    ):
+        if not items:
+            continue
+        block = [_gen_title(doc, title, roles)]
+        result.list_titles.append(title)
+        block += _toc_paragraphs(
+            doc,
+            f'TOC \\h \\z \\c "{label}"' + (" \\n" if ebook else ""),
+            [("table of figures", t, m) for t, m in items],
+            pages,
+            ebook,
+        )
+        for p in block:
+            final_sect.addprevious(p)
+
+    # sections: front matter without page numbers, the book with them (Q17)
+    sec = doc.sections[0]
+    _page_setup(sec, layout, mode)
+    if not ebook:
+        first_heading = next(
+            (
+                p
+                for p in doc.element.body.iterchildren()
+                if p.tag == qn("w:p") and _style_name(p, doc).lower() == "heading 1"
+            ),
+            None,
+        )
+        if first_heading is not None:
+            prev = first_heading.getprevious()
+            while prev is not None and prev.tag != qn("w:p"):
+                prev = prev.getprevious()
+            if prev is not None and _style_name(prev, doc) == roles["spacer"]:
+                # the section break starts the new page; the spacer only adds the offset
+                Paragraph(prev, doc._body).paragraph_format.page_break_before = False
+                prev = prev.getprevious()
+                while prev is not None and prev.tag != qn("w:p"):
+                    prev = prev.getprevious()
+            if prev is not None:
+                import copy as _copy
+
+                front_sect = _copy.deepcopy(final_sect)
+                for ref in front_sect.findall(qn("w:footerReference")) + front_sect.findall(
+                    qn("w:headerReference")
+                ):
+                    front_sect.remove(ref)
+                ty = front_sect.find(qn("w:type"))
+                if ty is None:
+                    ty = OxmlElement("w:type")
+                    front_sect.insert(0, ty)
+                ty.set(qn("w:val"), "nextPage")
+                ooxml.ppr(prev).append(front_sect)
+        for s in doc.sections:
+            _page_setup(s, layout, mode)
+        main = doc.sections[-1]
+        main.footer.is_linked_to_previous = False
+        main.even_page_footer.is_linked_to_previous = False
+        _page_number_footer(main.footer, WD_ALIGN_PARAGRAPH.RIGHT, "Footer")
+        _page_number_footer(main.even_page_footer, WD_ALIGN_PARAGRAPH.LEFT, "Footer")
+        if len(doc.sections) > 1:
+            fs = doc.sections[0]
+            fs.footer.is_linked_to_previous = True
+            fs.even_page_footer.is_linked_to_previous = True
+    else:
+        for s in doc.sections:
+            s.footer.is_linked_to_previous = True
+            s.header.is_linked_to_previous = True
+            for ref in s._sectPr.findall(qn("w:footerReference")) + s._sectPr.findall(
+                qn("w:headerReference")
+            ):
+                s._sectPr.remove(ref)
+    _settings(doc, mode)
+    ooxml.normalize_order(doc.element)
+    ooxml.normalize_order(doc.styles.element)
+    doc.save(str(out))
+    return result

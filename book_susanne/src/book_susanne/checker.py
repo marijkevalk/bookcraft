@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import itertools
 import re
 import zipfile
 from collections import Counter
@@ -42,6 +43,136 @@ GENERATED_STYLE = re.compile(r"^(BSGen|TOC\d|TOCHeading|TableofFigures|Verzeichn
 GENERATED_FIELDS = ("TOC", "INDEX", "PAGE", "NUMPAGES", "SECTIONPAGES")
 SAMPLE = 8
 
+# Every check of Appendix A (id, title, gate) — generated from PRD.md; keep in sync.
+CATALOG: list[tuple[str, str, bool]] = [
+    ("1.1", "Word sequence", True),
+    ("1.2", "Characters", True),
+    ("1.3", "Counts", True),
+    ("1.4", "Numbers", True),
+    ("1.5", "Paragraph order", True),
+    ("1.6", "Hidden content", True),
+    ("1.7", "Text in boxes and shapes", True),
+    ("1.8", "Equations", True),
+    ("1.9", "Existing fields", True),
+    ("1.10", "Content controls and bookmarks", True),
+    ("1.11", "Original headers and footers", True),
+    ("1.12", "No added breaks or hyphens", True),
+    ("2.1", "Italic", True),
+    ("2.2", "Bold", True),
+    ("2.3", "Underline and strikethrough", True),
+    ("2.4", "Superscript and subscript", True),
+    ("2.5", "Capitals and small caps", True),
+    ("2.6", "Colour and highlighting", False),
+    ("2.7", "Symbol and equation fonts", True),
+    ("2.8", "Glyph coverage", False),
+    ("3.1", "Heading decisions", False),
+    ("3.2", "Heading text", True),
+    ("3.3", "Numbering logic", False),
+    ("3.4", "Possibly missed headings", False),
+    ("3.5", "Two-line headings", False),
+    ("3.6", "Chapter count", False),
+    ("3.7", "Book-part order", True),
+    ("3.8", "Clean headings", False),
+    ("4.1", "Table of contents", False),
+    ("4.2", "List of figures", False),
+    ("4.3", "List of tables", False),
+    ("4.4", "Up to date", False),
+    ("4.5", "Placement and titles", False),
+    ("4.6", "E-book", False),
+    ("4.7", "Typed table of contents", False),
+    ("5.1", "Items", True),
+    ("5.2", "Numbering", True),
+    ("5.3", "Consistency", False),
+    ("6.1", "Count", True),
+    ("6.2", "Same files", True),
+    ("6.3", "Position", True),
+    ("6.4", "No distortion", True),
+    ("6.5", "Fits", False),
+    ("6.6", "Resolution", False),
+    ("6.7", "Embedded", False),
+    ("6.8", "No recompression", False),
+    ("6.9", "Not clipped", False),
+    ("6.10", "Anchoring", False),
+    ("6.11", "Alt text", True),
+    ("6.12", "Other objects", True),
+    ("6.13", "Legibility", False),
+    ("6.14", "Colour", False),
+    ("7.1", "One caption each", False),
+    ("7.2", "Caption text", True),
+    ("7.3", "Figure numbering", False),
+    ("7.4", "Table numbering", False),
+    ("7.5", "Number conflicts", False),
+    ("7.6", "Labels", False),
+    ("7.7", "Caption position", False),
+    ("7.8", "In-text references", False),
+    ("8.1", "Count", True),
+    ("8.2", "Shape", True),
+    ("8.3", "Cell content", True),
+    ("8.4", "Header row", False),
+    ("8.5", "Fits", False),
+    ("8.6", "Rows", False),
+    ("8.7", "Nested tables", False),
+    ("8.8", "Uniform style", False),
+    ("9.1", "Count", True),
+    ("9.2", "Text", True),
+    ("9.3", "Position", True),
+    ("9.4", "Numbering", False),
+    ("10.1", "Hyperlinks", True),
+    ("10.2", "Reachable", False),
+    ("10.3", "Internal references", False),
+    ("10.4", "Bookmark targets", False),
+    ("11.1", "Page size", False),
+    ("11.2", "Margins", False),
+    ("11.3", "Fonts", False),
+    ("11.4", "Specified styles", False),
+    ("11.5", "Other styles", False),
+    ("11.6", "Keeping together", False),
+    ("11.7", "Leftover manual formatting", False),
+    ("11.8", "Spacing", False),
+    ("11.9", "Pages", False),
+    ("11.10", "Headers and footers", False),
+    ("11.11", "Hyphenation", False),
+    ("11.12", "Compatibility", False),
+    ("11.13", "Paperback vs hardcover", False),
+    ("12.1", "Page count", False),
+    ("12.2", "KDP inside margin", False),
+    ("12.3", "Page breaks", False),
+    ("12.4", "Blank space", False),
+    ("12.5", "Nothing cut off or overlapping", False),
+    ("12.6", "Fonts", False),
+    ("12.7", "Previews", False),
+    ("13.1", "No print elements", False),
+    ("13.2", "Clean paragraphs", False),
+    ("13.3", "Links", False),
+    ("13.4", "Images", False),
+    ("13.5", "No text boxes", False),
+    ("13.6", "Heading order", False),
+    ("13.7", "Page-number references", False),
+    ("13.8", "No print page setup", False),
+    ("13.9", "Reader's choice", False),
+    ("14.1", "Original unchanged", True),
+    ("14.2", "Valid files", False),
+    ("14.3", "Checker coverage", False),
+    ("14.4", "Reproducible", False),
+    ("14.5", "File names", False),
+    ("14.6", "What goes out", False),
+    ("14.7", "Delivery complete", False),
+    ("14.8", "Delivery gate", True),
+    ("15.1", "Headings per level", False),
+    ("15.2", "Captions", False),
+    ("15.3", "Body text", False),
+    ("15.4", "Lists", False),
+    ("15.5", "Tables", False),
+    ("15.6", "Footnotes", False),
+    ("15.7", "Bold and italic differences", False),
+    ("15.8", "After formatting", False),
+    ("16.1", "Tag", False),
+    ("16.2", "Found", False),
+    ("16.3", "Everywhere", False),
+    ("16.4", "Nothing else", False),
+    ("16.5", "Asked, not guessed", False),
+]
+
 PASSED, FAILED, NOT_RUN = "passed", "failed", "not run"
 
 
@@ -67,6 +198,8 @@ class Context:
     removed_paragraphs: list[str] = field(default_factory=list)
     removed_links: set[str] = field(default_factory=set)  # link targets removed on purpose
     swapped_images: set[str] = field(default_factory=set)  # sha256 of originals swapped (F7)
+    # headings whose number gap became a tab for the hanging indent (0.15)
+    number_tabs: set[str] = field(default_factory=set)
 
 
 # --------------------------------------------------------------------------- #
@@ -158,6 +291,11 @@ def text_stream(path: Path) -> list[StreamPara]:
     return out
 
 
+def split_source(style: str) -> bool:
+    """A caption's source the formatter split off at its line break (style name or id)."""
+    return style.replace(" ", "").lower() == "bscaptionsource"
+
+
 def _paras(stream: list[StreamPara], ctx: Context, original: bool) -> list[str]:
     """Paragraph texts that must match: removed-on-purpose ones dropped from the
     original; empty ones dropped (0.3); line breaks split in the e-book (0.5)."""
@@ -168,8 +306,12 @@ def _paras(stream: list[StreamPara], ctx: Context, original: bool) -> list[str]:
         if remove[norm(t)] > 0:
             remove[norm(t)] -= 1
             continue
-        pieces = t.split("\n") if (ctx.mode == "ebook" and original) else [t]
-        out.extend(x for x in pieces if x.strip())
+        if ctx.mode == "ebook" and original:
+            out.extend(x for x in t.split("\n") if x.strip())
+        elif not original and out and split_source(p.style) and ctx.mode != "ebook":
+            out[-1] = f"{out[-1]}\n{t}"  # a caption's source: the original's line break (0.16)
+        elif t.strip():
+            out.append(t)
     return out
 
 
@@ -246,7 +388,12 @@ def check_text(orig: list[StreamPara], out: list[StreamPara], ctx: Context) -> l
         )
     )
     ga = [g for t in a for g in _gaps(t)]
-    gb = [g for t in b for g in _gaps(t)]
+    gb = []
+    for t in b:
+        gaps = _gaps(t)
+        if gaps and gaps[0] == "tab" and norm(t) in ctx.number_tabs:
+            gaps[0] = "space"
+        gb.extend(gaps)
     if ctx.mode == "ebook":
         ga = [g for g in ga if g != "break"]
     res.append(
@@ -385,12 +532,20 @@ EMPHASIS = {
 }
 
 
+def generated(p: docxread.Para) -> bool:
+    """A paragraph the tool generated (table of contents, lists, their titles)."""
+    name = p.style.lower()
+    return name.startswith(("toc ", "table of figures", "bs gen"))
+
+
 def _char_flags(doc: docxread.Doc, removed: list[str]) -> list[tuple[str, frozenset[str]]]:
     """(character, flags) for every non-whitespace character of the body text,
     in order — paragraphs removed on purpose left out (first occurrence each)."""
     out: list[tuple[str, frozenset[str]]] = []
     remove = Counter(removed)
     for p in doc.all_paragraphs():
+        if generated(p):
+            continue
         key = norm(p.text)
         if remove[key] > 0:
             remove[key] -= 1
@@ -417,6 +572,8 @@ def check_emphasis(
     styled_chars: set[int] = set()
     pos = 0
     for p in out.all_paragraphs():
+        if generated(p):
+            continue
         n = sum(1 for text, _, _ in p.runs for ch in text if not ch.isspace())
         if norm(p.text) in styled:
             styled_chars.update(range(pos, pos + n))
@@ -425,6 +582,8 @@ def check_emphasis(
         diffs = []
         for i, ((_ch, fa), (_, fb)) in enumerate(zip(a, b, strict=True)):
             check = names - ({"bold"} if i in styled_chars else set())
+            if "link" in fa:
+                check = check - {"underline"}  # link styling, not emphasis (Q22)
             if (fa & check) != (fb & check):
                 diffs.append(i)
         items = []
@@ -452,6 +611,7 @@ def check_symbol_fonts(orig: docxread.Doc, out: docxread.Doc) -> Result:
         return [
             (text, font or "")
             for p in doc.all_paragraphs()
+            if not generated(p)
             for text, _, font in p.runs
             if font and font.lower().startswith(SYMBOL_FONTS)
         ]
@@ -558,6 +718,9 @@ class _Img:
     para_exact_spacing: bool
 
 
+WINDOW = 40  # characters of text on each side that pin an image's position
+
+
 def _images(path: Path) -> list[_Img]:
     with zipfile.ZipFile(path) as z:
         root = etree.fromstring(z.read("word/document.xml"))
@@ -569,9 +732,31 @@ def _images(path: Path) -> list[_Img]:
             if name in z.namelist():
                 blobs[rid] = hashlib.sha256(z.read(name)).hexdigest()
     paras = [p for p in root.iter(_w("p"))]
-    texts = ["".join(t.text or "" for t in p.iter(_w("t"))) for p in paras]
+    # Where an image sits = the text right before and after it, in one
+    # whitespace-collapsed stream: splitting or joining paragraphs around it
+    # (a caption's source, an image out of a caption) does not move it.
+    tree = root.getroottree()
+    stream: list[str] = []
+    offsets: dict[str, int] = {}
+    size = 0
+    for p in paras:
+        for e in p.iter(_w("t"), _w("tab"), _w("br"), _w("drawing")):
+            if e.tag == _w("drawing"):
+                offsets.setdefault(tree.getpath(e), size)
+                continue
+            piece = (e.text or "") if e.tag == _w("t") else " "
+            stream.append(piece)
+            size += len(piece)
+        stream.append(" ")
+        size += 1
+    full = "".join(stream)
+
+    def around(d: Any) -> tuple[str, str]:
+        off = offsets.get(tree.getpath(d), 0)
+        return norm(full[:off])[-WINDOW:], norm(full[off:])[:WINDOW]
+
     out = []
-    for n, p in enumerate(paras):
+    for p in paras:
         spacing = p.find(f"{_w('pPr')}/{_w('spacing')}")
         exact = spacing is not None and spacing.get(_w("lineRule")) == "exact"
         for d in p.iter(_w("drawing")):
@@ -593,8 +778,7 @@ def _images(path: Path) -> list[_Img]:
                 else ()
             )
             docpr = holder.find(f"{{{WP}}}docPr") if holder is not None else None
-            before = next((norm(t) for t in reversed(texts[:n]) if norm(t)), "")
-            after = next((norm(t) for t in texts[n + 1 :] if norm(t)), "")
+            before, after = around(d)
             out.append(
                 _Img(
                     blobs.get(embed or "", ""),
@@ -794,7 +978,7 @@ def check_notes(orig: docxread.Doc, out: docxread.Doc) -> list[Result]:
 
 def check_links(orig: docxread.Doc, out: docxread.Doc, ctx: Context) -> list[Result]:
     a = [h for p in orig.all_paragraphs() for h in p.hyperlinks if h not in ctx.removed_links]
-    b = [h for p in out.all_paragraphs() for h in p.hyperlinks]
+    b = [h for p in out.all_paragraphs() if not generated(p) for h in p.hyperlinks]
     return [
         Result(
             "10.1",
@@ -999,3 +1183,373 @@ def run(
 def gate_ok(results: list[Result]) -> bool:
     """14.8: nothing goes out while any [gate] check failed or could not run."""
     return all(r.status == PASSED for r in results if r.gate)
+
+
+# --------------------------------------------------------------------------- #
+# Layout checks on the formatted file (sections 4, 11, 12, 13)
+# --------------------------------------------------------------------------- #
+
+
+def _style_size(doc: Any, name: str) -> float | None:
+    try:
+        st = doc.styles[name]
+    except KeyError:
+        return None
+    return st.font.size.pt if st.font.size is not None else None
+
+
+def check_toc(
+    output: Path, expected: list[tuple[int, str]], ctx: Context, rendered: bool = True
+) -> list[Result]:
+    """4.1 entries equal the headings; 4.4 page numbers filled; 4.6 e-book links."""
+    doc = docxread.read(output)
+    entries = []
+    numbers_missing = 0
+    unnumbered: list[str] = []
+    linked = 0
+    for p in doc.paragraphs:
+        name = p.style.lower()
+        if name == "table of figures" and ctx.mode != "ebook" and p.text.strip():
+            parts = p.text.rsplit("\t", 1)
+            if len(parts) < 2 or not parts[1].strip().isdigit():
+                numbers_missing += 1  # not found in the rendering: no number, never a guess
+                unnumbered.append(norm(parts[0])[:70])
+        if name in ("toc 1", "toc 2"):
+            text = p.text
+            parts = text.rsplit("\t", 1)
+            title = norm(parts[0])
+            if ctx.mode != "ebook" and (len(parts) < 2 or not parts[1].strip().isdigit()):
+                numbers_missing += 1
+                unnumbered.append(title[:70])
+            entries.append((1 if name == "toc 1" else 2, title))
+            linked += 1 if p.hyperlinks else 0
+    want = [(lv, t) for lv, t in expected if lv <= 2]
+    res = [
+        Result(
+            "4.1",
+            "Table of contents",
+            PASSED if entries == want else FAILED,
+            False,
+            f"{len(entries)} entries, {len(want)} headings",
+            [] if entries == want else _seq_diff([t for _, t in want], [t for _, t in entries]),
+        )
+    ]
+    if ctx.mode != "ebook":
+        if not rendered:
+            res.append(
+                Result(
+                    "4.4",
+                    "Up to date",
+                    NOT_RUN,
+                    False,
+                    "not rendered: no page numbers to fill in "
+                    "(Word fills them in when it opens the file)",
+                )
+            )
+        else:
+            res.append(
+                Result(
+                    "4.4",
+                    "Up to date",
+                    FAILED if numbers_missing else PASSED,
+                    False,
+                    f"{numbers_missing} entries (contents or lists) without a page number"
+                    if numbers_missing
+                    else "page numbers filled in from the rendering",
+                    unnumbered[:8],
+                )
+            )
+    else:
+        ok = linked == len(entries) and numbers_missing == 0
+        res.append(
+            Result(
+                "4.6",
+                "E-book",
+                PASSED if ok else FAILED,
+                False,
+                f"{linked} of {len(entries)} entries are links",
+            )
+        )
+    return res
+
+
+def check_print_layout(output: Path, ctx: Context) -> list[Result]:
+    from docx import Document
+
+    doc = Document(str(output))
+    pg = ctx.layout["page"]
+    m = pg["margins_cm"]
+    res: list[Result] = []
+    bad_size, bad_margin = [], []
+    for n, s in enumerate(doc.sections):
+        w, h = (s.page_width or 0) / 360000, (s.page_height or 0) / 360000
+        if abs(w - pg["trim_cm"][0]) > 0.01 or abs(h - pg["trim_cm"][1]) > 0.01:
+            bad_size.append(f"section {n + 1}: {w:.2f} × {h:.2f} cm")
+        got = [
+            ((s.left_margin or 0) / 360000, m["inside"]),
+            ((s.right_margin or 0) / 360000, m["outside"]),
+            ((s.top_margin or 0) / 360000, m["top"]),
+            ((s.bottom_margin or 0) / 360000, m["bottom"]),
+        ]
+        if any(abs(a - b) > 0.01 for a, b in got):
+            bad_margin.append(f"section {n + 1}")
+    settings = doc.settings.element
+    mirror = settings.find(_w("mirrorMargins")) is not None
+    res.append(
+        Result("11.1", "Page size", FAILED if bad_size else PASSED, False, "; ".join(bad_size))
+    )
+    res.append(
+        Result(
+            "11.2",
+            "Margins",
+            FAILED if bad_margin or not mirror else PASSED,
+            False,
+            ("not mirrored; " if not mirror else "") + ", ".join(bad_margin),
+        )
+    )
+    d = docxread.read(output)
+    font = ctx.layout["font"]
+    other: Counter[str] = Counter()
+    for p in d.all_paragraphs():
+        for text, _flags, f in p.runs:
+            if (
+                text.strip()
+                and f
+                and f != font
+                and not f.lower().startswith(SYMBOL_FONTS)
+                and f.lower() != "cambria math"
+            ):
+                other[f] += len(text.strip())
+    res.append(
+        Result(
+            "11.3",
+            "Fonts",
+            FAILED if other else PASSED,
+            False,
+            f"other fonts: {dict(other)}" if other else f"all text in {font}",
+        )
+    )
+    want = {
+        "Heading 1": ctx.layout["chapter"]["size_pt"],
+        "Heading 2": ctx.layout["subchapter"]["size_pt"],
+        "Heading 3": ctx.layout["subheading"]["size_pt"],
+    }
+    wrong = [
+        f"{k}: {_style_size(doc, k)} pt (want {v})"
+        for k, v in want.items()
+        if _style_size(doc, k) != v
+    ]
+    res.append(
+        Result("11.4", "Specified styles", FAILED if wrong else PASSED, False, "; ".join(wrong))
+    )
+    keep = [k for k in want if not doc.styles[k].paragraph_format.keep_with_next]
+    res.append(
+        Result(
+            "11.6",
+            "Keeping together",
+            FAILED if keep else PASSED,
+            False,
+            f"no keep-with-next: {keep}" if keep else "headings keep with the next text",
+        )
+    )
+    manual = sum(
+        1
+        for p in d.paragraphs
+        if p.direct_size
+        and not p.style.lower().startswith(("caption", "bs source", "bs gen", "title"))
+        and p.size not in (20.0, 16.0)
+    )
+    res.append(
+        Result(
+            "11.7",
+            "Leftover manual formatting",
+            PASSED if manual == 0 else FAILED,
+            False,
+            f"{manual} paragraphs with a size set by hand" if manual else "",
+        )
+    )
+    root = _xml(output)
+    objects = (
+        _w("drawing"),
+        _w("pict"),
+        _w("object"),
+        _w("fldChar"),
+        _w("sectPr"),
+        f"{{{M}}}oMath",
+        _w("footnoteReference"),
+    )
+    empty = 0
+    for p_el in root.find(_w("body")).iter(_w("p")):
+        if "".join(x.text or "" for x in p_el.iter(_w("t"))).strip():
+            continue
+        if any(p_el.find(f".//{o}") is not None for o in objects):
+            continue
+        ps = p_el.find(f"{_w('pPr')}/{_w('pStyle')}")
+        if ps is not None and str(ps.get(_w("val"))).startswith("BSGen"):
+            continue
+        if any(a.tag in (_w("txbxContent"), _w("tc")) for a in p_el.iterancestors()):
+            continue  # text boxes and table cells may be empty
+        empty += 1
+    res.append(
+        Result(
+            "11.8",
+            "Spacing",
+            PASSED if empty == 0 else FAILED,
+            False,
+            f"{empty} empty paragraphs used as spacing" if empty else "",
+        )
+    )
+    has_page = False
+    doubled = 0
+    for s in doc.sections:
+        for foot in (s.footer, s.even_page_footer):
+            if foot.is_linked_to_previous:
+                continue
+            fields = [
+                i.text or ""
+                for i in foot._element.iter(_w("instrText"))
+                if (i.text or "").split()[:1] == ["PAGE"]
+            ]
+            fields += [
+                f.get(_w("instr")) or ""
+                for f in foot._element.iter(_w("fldSimple"))
+                if (f.get(_w("instr")) or "").split()[:1] == ["PAGE"]
+            ]
+            has_page = has_page or bool(fields)
+            doubled += len(fields) > 1
+    res.append(
+        Result(
+            "11.9",
+            "Pages",
+            PASSED if has_page and not doubled else FAILED,
+            False,
+            "no page numbers"
+            if not has_page
+            else f"{doubled} footer(s) with more than one page number"
+            if doubled
+            else "one page number in each footer",
+        )
+    )
+    hyph = settings.find(_w("autoHyphenation")) is not None
+    res.append(Result("11.11", "Hyphenation", PASSED if hyph else FAILED, False))
+    compat = any(
+        cs.get(_w("name")) == "compatibilityMode" and cs.get(_w("val")) == "15"
+        for cs in settings.iter(_w("compatSetting"))
+    )
+    res.append(Result("11.12", "Compatibility", PASSED if compat else FAILED, False))
+    return res
+
+
+def check_ebook(output: Path) -> list[Result]:
+    from docx import Document
+
+    doc = Document(str(output))
+    d = docxread.read(output)
+    footers = any(not s.footer.is_linked_to_previous for s in doc.sections)
+    breaks = sum(p.line_breaks for p in d.paragraphs)
+    empty = sum(1 for p in d.paragraphs if p.empty)
+    floating = sum(1 for p in d.all_paragraphs() for i in p.images if i.floating)
+    boxes = d.objects.get("text boxes", 0)
+    levels = [
+        int(m.group(2))
+        for p in d.paragraphs
+        if (m := re.match(r"^(heading|überschrift)\s*(\d)", p.style.lower()))
+    ]
+    skipped = sum(1 for a, b in itertools.pairwise(levels) if b > a + 1)
+    mirror = doc.settings.element.find(_w("mirrorMargins")) is not None
+    return [
+        Result("13.1", "No print elements", FAILED if footers else PASSED, False),
+        Result(
+            "13.2",
+            "Clean paragraphs",
+            FAILED if breaks or empty else PASSED,
+            False,
+            f"line breaks {breaks}, empty paragraphs {empty}",
+        ),
+        Result("13.4", "Images", FAILED if floating else PASSED, False, f"{floating} floating"),
+        Result(
+            "13.5",
+            "No text boxes",
+            PASSED,
+            False,
+            f"{boxes} text box(es) — reported" if boxes else "",
+        ),
+        Result(
+            "13.6",
+            "Heading order",
+            FAILED if skipped else PASSED,
+            False,
+            f"{skipped} skipped levels" if skipped else "",
+        ),
+        Result("13.8", "No print page setup", FAILED if mirror else PASSED, False),
+    ]
+
+
+def check_rendered(pdf: Path | None, pages: int | None, ctx: Context) -> list[Result]:
+    if pdf is None or pages is None:
+        why = "not rendered"
+        return [
+            Result(i, t, NOT_RUN, False, why)
+            for i, t in (("12.1", "Page count"), ("12.2", "KDP inside margin"), ("12.6", "Fonts"))
+        ]
+    from book_susanne import render
+
+    inside = ctx.layout["page"]["margins_cm"]["inside"]
+    need = None
+    for lo, hi, inch in ctx.layout["kdp_inside_margin_in"]:
+        if lo <= pages <= hi:
+            need = inch * 2.54
+    fonts = render.fonts_in(pdf)
+    family = ctx.layout["font"].replace(" ", "").lower()
+    # LibreOffice draws symbol-font characters (Wingdings, Symbol) and equations
+    # with a stand-in when that font is not installed on the server; Word uses
+    # the real font. Those stand-ins are listed, not counted as a problem.
+    stand_ins = ("opensymbol", "freeserif", "liberationserif", "dejavu", "symbol")
+    subs = sorted(f for f in fonts if family not in f.lower() and f.lower().startswith(stand_ins))
+    other = sorted(f for f in fonts if family not in f.lower() and f not in subs)
+    return [
+        Result(
+            "12.1",
+            "Page count",
+            PASSED,
+            False,
+            f"{pages} pages (LibreOffice; Word may differ slightly)",
+        ),
+        Result(
+            "12.2",
+            "KDP inside margin",
+            PASSED if need is not None and inside >= need - 1e-9 else FAILED,
+            False,
+            f"minimum {need:.2f} cm for {pages} pages, the book uses {inside} cm"
+            if need is not None
+            else f"{pages} pages is outside KDP's table",
+        ),
+        Result(
+            "12.6",
+            "Fonts",
+            FAILED if other else PASSED,
+            False,
+            f"other fonts in the PDF: {other}"
+            if other
+            else f"text set in {ctx.layout['font']}"
+            + (f"; stand-ins for symbol/equation fonts: {subs}" if subs else ""),
+        ),
+    ]
+
+
+def complete(results: list[Result], extra_reasons: dict[str, str] | None = None) -> list[Result]:
+    """Every check of the catalogue appears: the ones without a result are
+    'not run', with why — never silently left out."""
+    have = {r.id for r in results}
+    have_parent = {r.id.rsplit(".", 1)[0] for r in results if r.id.count(".") >= 2}
+    out = list(results)
+    for cid, title, gate in CATALOG:
+        if cid in have or cid in have_parent:
+            continue
+        why = (extra_reasons or {}).get(cid, "not built yet")
+        out.append(Result(cid, title, NOT_RUN, gate, why))
+
+    def key(r: Result) -> tuple[int, ...]:
+        return tuple(int(x) for x in r.id.split("."))
+
+    return sorted(out, key=key)

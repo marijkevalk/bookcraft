@@ -327,6 +327,8 @@ def _paragraph(document: Any, p_el: Any, idx: int, styles: _Styles, in_table: bo
                 or styles.default_font
             )
         flags = set()
+        if any(anc.tag == qn("w:hyperlink") for anc in r.iterancestors(qn("w:hyperlink"))):
+            flags.add("link")
         if b:
             flags.add("bold")
         if i:

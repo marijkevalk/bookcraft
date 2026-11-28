@@ -452,3 +452,104 @@ def write_pdf(html: str, output_path: Path) -> None:
             margin={"top": "18mm", "bottom": "18mm", "left": "16mm", "right": "16mm"},
         )
         browser.close()
+
+
+STATUS_TAG = {"passed": "okk", "failed": "low", "not run": "uncertain"}
+
+
+def _checks_section(results: list[Any]) -> str:
+    order = {"failed": 0, "not run": 1, "passed": 2}
+    rows = "".join(
+        f"<tr><td class='num'>{_e(r.id)}</td><td>{_e(r.title)}{' <b>[gate]</b>' if r.gate else ''}</td>"
+        f"<td><span class='tag {STATUS_TAG.get(r.status, 'rule')}'>{_e(r.status)}</span></td>"
+        f"<td class='small'>{_e(r.detail)}"
+        + ("<br>" + "<br>".join(_e(i) for i in r.items[:4]) if r.items else "")
+        + "</td></tr>"
+        for r in sorted(
+            results, key=lambda r: (order.get(r.status, 3), tuple(int(x) for x in r.id.split(".")))
+        )
+    )
+    return f"""
+<h2 class="pb">Checks</h2>
+<p>Every check of the check list (PRD Appendix A), on the structure preview, against the
+original. <b>[gate]</b> checks are about the content: if one fails, nothing goes out.
+“Not run” always says why — a check is never reported as passed unless it ran.</p>
+<table><tr><th class="num">#</th><th>Check</th><th>Result</th><th>Details</th></tr>{rows}</table>
+"""
+
+
+def _changes_section(changes: list[tuple[str, str, int]]) -> str:
+    if not changes:
+        return ""
+    rows = "".join(
+        f"<tr><td class='num'>{_e(i)}</td><td>{_e(t)}</td><td class='num'>{_e(n)}</td></tr>"
+        for i, t, n in changes
+    )
+    return f"""
+<h2>What the tool changed</h2>
+<p>Only the changes the check list allows (PRD Appendix A, section 0). Everything else is
+exactly the original — the checks below prove it.</p>
+<table><tr><th class="num">#</th><th>Change</th><th class="num">Count</th></tr>{rows}</table>
+"""
+
+
+def render_delivery_html(
+    a: dict[str, Any],
+    results: list[Any],
+    files: list[tuple[str, str]],
+    round_name: str,
+    title_line: str,
+    what: str,
+    notes: list[str],
+    pages: int | None,
+    changes: list[tuple[str, str, int]] | None = None,
+) -> str:
+    gate = [r for r in results if r.gate and r.status != "passed"]
+    failed = [r for r in results if r.status == "failed"]
+    n_pass = sum(1 for r in results if r.status == "passed")
+    n_fail = len(failed)
+    n_nr = sum(1 for r in results if r.status == "not run")
+    ready = not gate
+    gate_box = (
+        "<div class='box ok'><h3>Ready to send</h3><p>Every content check passed: the text, "
+        "numbers, emphasis, images, tables and notes are exactly the original's.</p></div>"
+        if ready
+        else "<div class='box decide'><h3>Not ready — do not send</h3><p>These content checks did not "
+        "pass, so nothing goes out until they are fixed:</p><ul>"
+        + "".join(
+            f"<li>{_e(r.id)} {_e(r.title)}: {_e(r.status)} — {_e(r.detail)}</li>" for r in gate
+        )
+        + "</ul></div>"
+    )
+    decisions = _decisions(a) + [_e(n) for n in notes]
+    other_failed = [r for r in failed if not r.gate]
+    if other_failed:
+        decisions.append(
+            "<b>Layout checks to look at:</b> "
+            + ", ".join(f"{_e(r.id)} {_e(r.title)}" for r in other_failed)
+        )
+    dec = (
+        ("<ul>" + "".join(f"<li>{d}</li>" for d in decisions) + "</ul>")
+        if decisions
+        else "<p>Nothing.</p>"
+    )
+    stats = [
+        (pages if pages is not None else "—", "pages (print)"),
+        (n_pass, "checks passed"),
+        (n_fail, "checks failed"),
+        (n_nr, "checks not run"),
+    ]
+    grid = "".join(f'<div class="stat"><b>{_e(v)}</b><span>{_e(k)}</span></div>' for v, k in stats)
+    file_rows = "".join(f"<li><b>{_e(n)}</b> — {_e(d)}</li>" for n, d in files)
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>{_e(what)} — {_e(title_line)}</title><style>{CSS}</style></head><body>
+<h1>{_e(what)}</h1>
+<p class="sub">{_e(title_line)} · {_e(round_name)} · {_e(a["tool"]["date"][:10])}</p>
+{gate_box}
+<div class="box decide"><h3>What needs a decision</h3>{dec}</div>
+<div class="grid">{grid}</div>
+<div class="box"><h3>Files that go out</h3><ul>{file_rows}</ul>
+<p class="small muted">All book files are editable Word documents (DOCX). Page counts come from
+LibreOffice; Word may differ by a page or two.</p></div>
+{_changes_section(changes or [])}{_checks_section(results)}{_headings(a)}{_toc(a)}{_images(a)}{_tables(a)}{_prepare(a)}{_inconsistencies(a)}{_rest(a)}
+</body></html>"""

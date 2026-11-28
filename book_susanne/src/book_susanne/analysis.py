@@ -202,6 +202,9 @@ def _caption_for(doc: Doc, st: Structure) -> tuple[dict[int, Any], dict[int, Any
         c = caps.get(b.idx)
         if c is None:
             continue
+        if c.kind == "figure" and is_img(b) and b.idx not in images:
+            images[b.idx] = c  # the image sits in the caption's own paragraph
+            continue
         above = []
         n = k - 1
         while n >= 0 and is_img(order[n]) and order[n].idx not in images:
@@ -470,12 +473,14 @@ def prepare_first(
     other = {
         k: v for k, v in langs.items() if k.split("-")[0].lower() != lang.split("-")[0].lower()
     }
-    lb = [p for p in paras if p.line_breaks]
+    # a line break inside a caption sets off its source line: on purpose
+    caption_idx = {c.idx for c in st.captions}
+    lb = [p for p in paras if p.line_breaks and p.idx not in caption_idx]
     no_cap_tables = [t for t in doc.tables if t.idx not in tables_caps and t.idx not in ref_tables]
     return {
         "empty_paragraphs": sum(1 for p in paras if p.empty),
         "line_breaks": {
-            "count": sum(p.line_breaks for p in paras),
+            "count": sum(p.line_breaks for p in lb),
             "paragraphs": len(lb),
             "where": [where(p.idx) for p in lb[:SAMPLE]],
         },

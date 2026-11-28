@@ -169,14 +169,33 @@ def make_manuscript(path: Path) -> Path:
     _para(doc, BODY)
     doc.add_picture(str(_png(tmp / "part1.png", 2000, 1000)), width=Cm(12.0))
     doc.add_picture(str(_png(tmp / "part2.png", 2000, 1000)), width=Cm(12.0))
-    _para(doc, "Abbildung: Zwei Teile, keine Nummer", size=11, bold=True)
+    p = _para(doc, "Abbildung: Zwei Teile, keine Nummer", size=11, bold=True)
+    p.add_run().add_break()  # the source after a line break, inside the caption
+    src = p.add_run("Quelle: Eigene Darstellung")
+    src.italic, src.font.size = True, Pt(8)
     _para(doc, "2.1 Zweiter Teil", size=14, bold=True)
-    _para(doc, BODY)
+    p = _para(doc, BODY)
+    p.add_run().add_picture(str(_png(tmp / "inline.png", 400, 400)), width=Cm(1.0))  # in the text
     _para(doc, "2.1.1 Dritte Ebene", size=14, bold=True)  # third level: uncertain
     _para(doc, BODY)
     _para(doc, "Glossar", size=18, bold=True)
     glossary = doc.add_table(rows=2, cols=2)  # a list: needs no title
     glossary.cell(0, 0).text = "Begriff"
+    # Word's own page-number block in the footer (a content control with a frame)
+    ftr = doc.sections[0].footer._element
+    for p in list(ftr):
+        ftr.remove(p)
+    ftr.append(
+        parse_xml(
+            f"<w:sdt {nsdecls('w')}><w:sdtPr><w:docPartObj>"
+            '<w:docPartGallery w:val="Page Numbers (Bottom of Page)"/><w:docPartUnique/>'
+            "</w:docPartObj></w:sdtPr><w:sdtContent><w:p><w:pPr>"
+            '<w:framePr w:wrap="none" w:vAnchor="text" w:hAnchor="margin" w:xAlign="outside"/>'
+            '</w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> PAGE '
+            '</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>2</w:t>'
+            '</w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:sdtContent></w:sdt>'
+        )
+    )
     doc.save(str(path))
     return path
 

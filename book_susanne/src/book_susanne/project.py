@@ -118,7 +118,8 @@ class Book:
             raise ProjectError("only .docx manuscripts are accepted")
         versions = self.versions()
         n = len(versions) + 1
-        target = self.root / "original" / f"v{n:03d}-{manuscript.name}"
+        bare = re.sub(r"^v\d{3}-", "", manuscript.name)  # a file taken from another book
+        target = self.root / "original" / f"v{n:03d}-{bare}"
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(manuscript, target)
         target.chmod(stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)

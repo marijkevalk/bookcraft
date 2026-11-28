@@ -183,8 +183,8 @@ are ready.
 0. **Groundwork** — fix romans' old lint and type errors; CI green on GitHub; the release folder and the automatic deploy (T2, T3), with format-book moved to the release folder. Needs the first push to GitHub — the branch is squashed first, so the wrong first brief never reaches the public repo.
 
 1. **Analysis** (F3), and the client questions below. — **done 2026-11-28**: `book-susanne analyze`; first manuscript analysed (round 001, PDF report); findings checked by hand against the manuscript, which corrected the caption and table matching.
-2. **Checker** (F8) — built before anything changed leaves the house.
-3. **Structure preview + sample pages** — a copy with heading styles, caption numbers and the three automatic lists (table of contents, figures, tables), plus a few sample pages (F5) (client to-do 2 and 4, "Tabellen Übersicht").
+2. **Checker** (F8) — built before anything changed leaves the house. — **done 2026-11-28**: every check of Appendix A is in the report; the ones not built yet show as "not run" with the reason.
+3. **Structure preview + sample pages** — a copy with heading styles, caption numbers and the three automatic lists (table of contents, figures, tables), plus a few sample pages (F5) (client to-do 2 and 4, "Tabellen Übersicht"). — **built 2026-11-28**: `book-susanne preview` (refuses while a heading is undecided); tried on a copy of the real manuscript with provisional answers — content checks all pass, 123 pages.
 
 → **Delivery 1** (the brief's first stop): structure preview + sample pages + **the report** (analysis findings, heading table, check results). Wait for the client's approval.
 
@@ -410,8 +410,14 @@ Always listed in the report, with counts. Nothing else may differ.
 - **0.9** Language tags set to the book's language.
 - **0.10** Images swapped for files the client delivered (old and new file listed per image).
 - **0.11** The typed table of contents replaced by the automatic one — approved by the client 2026-11-28 (Q6: "this one was only a placeholder"). It is still compared with the headings first (4.7).
-- **0.13** Changes the user made by hand in a delivered file, carried into the new version (F13) — each one listed.
 - **0.12** The one hyperlink (chapter 3.3; it pointed to an unrelated Wikipedia page) removed; the linked words stay — approved by the client 2026-11-28 (Q22).
+- **0.13** Changes the user made by hand in a delivered file, carried into the new version (F13) — each one listed.
+- **0.14** Line breaks at the very start or end of a paragraph removed — they only add empty space.
+- **0.15** In numbered subchapter headings the space after the number becomes a tab, so a second line starts under the text, not under the number (Q3).
+- **0.16** Captions on their own lines: a source after a line break inside a caption becomes its own line in the source style, and an image at the start of a caption's paragraph becomes its own figure paragraph. They look the same; the list of figures then shows only the caption, not its source.
+- **0.17** Caption label bold, caption text regular (Q10); table header rows bold (Q12).
+- **0.18** Link styling (blue, underlined) removed in the print versions — the words stay; in the e-book links stay clickable (Q22).
+- **0.19** An empty spacer line of fixed height before each chapter in print — it puts the chapter title a quarter down the page (LibreOffice ignores space before a paragraph at the top of a page).
 
 ### 1. Text — content identical
 

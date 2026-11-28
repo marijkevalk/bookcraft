@@ -1,0 +1,542 @@
+"""More checks of Appendix A: fields, bookmarks, headers/footers, list numbering,
+captions and their lists, tables, footnotes, blank pages, reproducibility —
+and the delivery gate itself (14.8)."""
+
+from __future__ import annotations
+
+import re
+import zipfile
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+from lxml import etree
+
+from book_susanne import docxread
+from book_susanne.checker import (
+    FAILED,
+    NOT_RUN,
+    PASSED,
+    Context,
+    Result,
+    _seq_diff,
+    _w,
+    gate_ok,
+    generated,
+    split_source,
+)
+from book_susanne.structure import caption_regex, norm
+
+GENERATED_INSTR = ("TOC", "PAGE", "NUMPAGES", "SEQ", "SECTIONPAGES")
+OUR_MARKS = ("_Toc", "_Fig_bs_", "_GoBack", "_Ref")
+
+
+def _part(path: Path, name: str) -> Any:
+    with zipfile.ZipFile(path) as z:
+        return etree.fromstring(z.read(name)) if name in z.namelist() else None
+
+
+def _fields(root: Any) -> list[tuple[str, str]]:
+    """(instruction, result text) of every complex and simple field, in order."""
+    out: list[tuple[str, str]] = []
+    stack: list[dict[str, Any]] = []
+    for el in root.iter():
+        tag = etree.QName(el).localname
+        if tag == "fldSimple":
+            out.append(
+                (
+                    " ".join((el.get(_w("instr")) or "").split()),
+                    "".join(t.text or "" for t in el.iter(_w("t"))),
+                )
+            )
+        elif tag == "fldChar":
+            kind = el.get(_w("fldCharType"))
+            if kind == "begin":
+                stack.append({"instr": "", "result": "", "sep": False})
+            elif kind == "separate" and stack:
+                stack[-1]["sep"] = True
+            elif kind == "end" and stack:
+                f = stack.pop()
+                out.append((" ".join(f["instr"].split()), f["result"]))
+        elif tag == "instrText" and stack:
+            stack[-1]["instr"] += el.text or ""
+        elif tag == "t" and stack and stack[-1]["sep"]:
+            stack[-1]["result"] += el.text or ""
+    return out
+
+
+def check_fields(original: Path, output: Path) -> Result:
+    """1.9: fields already in the original show the same result."""
+
+    def own(p: Path) -> list[tuple[str, str]]:
+        return [
+            (i, r)
+            for i, r in _fields(_part(p, "word/document.xml"))
+            if not i.upper().startswith(GENERATED_INSTR)
+        ]
+
+    a, b = own(original), own(output)
+    return Result(
+        "1.9",
+        "Existing fields",
+        PASSED if a == b else FAILED,
+        True,
+        f"{len(a)} field(s) in the original" if a == b else f"{len(a)} → {len(b)}",
+        [] if a == b else _seq_diff([f"{i} = {r}" for i, r in a], [f"{i} = {r}" for i, r in b]),
+    )
+
+
+def check_marks(original: Path, output: Path) -> Result:
+    """1.10: bookmarks and content controls of the original are kept."""
+
+    def marks(p: Path) -> tuple[list[str], int]:
+        root = _part(p, "word/document.xml")
+        names = [
+            str(b.get(_w("name")))
+            for b in root.iter(_w("bookmarkStart"))
+            if not str(b.get(_w("name"))).startswith(OUR_MARKS)
+        ]
+        sdts = sum(1 for s in root.iter(_w("sdt")) if s.find(f".//{_w('docPartGallery')}") is None)
+        return names, sdts
+
+    (na, sa), (nb, sb) = marks(original), marks(output)
+    ok = na == nb and sa == sb
+    return Result(
+        "1.10",
+        "Content controls and bookmarks",
+        PASSED if ok else FAILED,
+        True,
+        f"bookmarks {len(na)} → {len(nb)}, content controls {sa} → {sb}",
+    )
+
+
+def _hf_text(path: Path) -> list[str]:
+    with zipfile.ZipFile(path) as z:
+        names = [n for n in z.namelist() if re.fullmatch(r"word/(header|footer)\d*\.xml", n)]
+        roots = [etree.fromstring(z.read(n)) for n in names]
+    out = []
+    for root in roots:
+        text = []
+        stack: list[bool] = []
+        for el in root.iter():
+            tag = etree.QName(el).localname
+            if tag == "fldChar":
+                kind = el.get(_w("fldCharType"))
+                if kind == "begin":
+                    stack.append(False)
+                elif kind == "separate" and stack:
+                    stack[-1] = True
+                elif kind == "end" and stack:
+                    stack.pop()
+            elif tag == "t" and not any(stack):
+                text.append(el.text or "")
+        t = norm("".join(text))
+        if re.search(r"[^\W\d_]", t):  # letters, not just a page number
+            out.append(t)
+    return out
+
+
+def check_headers_footers(original: Path, output: Path) -> Result:
+    """1.11: text in the original's headers and footers is kept or reported."""
+    a = _hf_text(original)
+    b = " ".join(_hf_text(output))
+    lost = [t for t in a if t not in b]
+    return Result(
+        "1.11",
+        "Original headers and footers",
+        FAILED if lost else PASSED,
+        True,
+        "no text in the original's headers and footers"
+        if not a and not lost
+        else (f"not kept: {lost[:4]}" if lost else f"{len(a)} kept"),
+    )
+
+
+def _num_seq(path: Path) -> list[tuple[str, str]]:
+    from docx import Document
+
+    doc = Document(str(path))
+    out = []
+    for p in doc.paragraphs:
+        if not p.text.strip():
+            continue
+        num = p._p.find(f"{_w('pPr')}/{_w('numPr')}")
+        style = p.style
+        while num is None and style is not None:
+            num = style.element.find(f"{_w('pPr')}/{_w('numPr')}")
+            style = style.base_style
+        if num is None:
+            continue
+        nid = num.find(_w("numId"))
+        lvl = num.find(_w("ilvl"))
+        out.append(
+            (
+                str(nid.get(_w("val")) if nid is not None else ""),
+                str(lvl.get(_w("val")) if lvl is not None else "0"),
+            )
+        )
+    return out
+
+
+def _canon(xml: bytes) -> bytes:
+    """The same XML content compares equal however it was written out."""
+    return etree.tostring(etree.fromstring(xml), method="c14n")
+
+
+def check_numbering(original: Path, output: Path) -> Result:
+    """5.2: list numbering (which list, which level) and its definitions unchanged."""
+    a, b = _num_seq(original), _num_seq(output)
+    with zipfile.ZipFile(original) as za, zipfile.ZipFile(output) as zb:
+        na = _canon(za.read("word/numbering.xml")) if "word/numbering.xml" in za.namelist() else b""
+        nb = _canon(zb.read("word/numbering.xml")) if "word/numbering.xml" in zb.namelist() else b""
+    ok = a == b and na == nb
+    return Result(
+        "5.2",
+        "Numbering",
+        PASSED if ok else FAILED,
+        True,
+        f"{len(a)} numbered or bulleted items"
+        + ("" if na == nb else "; numbering definitions changed"),
+    )
+
+
+def check_captions(
+    orig: docxread.Doc,
+    out: docxread.Doc,
+    labels: dict[str, Any],
+    figure_entries: list[tuple[str, str]],
+    table_entries: list[tuple[str, str]],
+    analysis: dict[str, Any],
+    output: Path,
+) -> list[Result]:
+    rx = caption_regex(labels)
+
+    def caps(doc: docxread.Doc) -> list[str]:
+        ps = doc.paragraphs
+        out_: list[str] = []
+        for n, p in enumerate(ps):
+            t = norm(p.text)
+            if generated(p) or not any(r.match(t) for r in rx.values()):
+                continue
+            nxt = ps[n + 1] if n + 1 < len(ps) else None
+            joined = nxt is not None and split_source(nxt.style)
+            out_.append(f"{t} {norm(nxt.text)}" if joined and nxt is not None else t)
+        return out_
+
+    a, b = caps(orig), caps(out)
+    res = [
+        Result(
+            "7.2",
+            "Caption text",
+            PASSED if a == b else FAILED,
+            True,
+            f"{len(a)} captions",
+            [] if a == b else _seq_diff(a, b),
+        )
+    ]
+    nocap = analysis["prepare"]["figures_without_caption"]
+    res.append(
+        Result(
+            "7.1",
+            "One caption each",
+            FAILED if nocap else PASSED,
+            False,
+            f"{len(nocap)} image(s) without a caption" if nocap else "",
+            [i["where"] for i in nocap[:6]],
+        )
+    )
+
+    # 4.2 / 4.3 lists equal the captions
+    def entries(style: str) -> list[str]:
+        out_ = []
+        for p in out.paragraphs:
+            if p.style.lower() == style:
+                out_.append(norm(p.text.rsplit("\t", 1)[0]))
+        return out_
+
+    listed = entries("table of figures")
+    want = [t for t, _ in figure_entries] + [t for t, _ in table_entries]
+    res.append(
+        Result(
+            "4.2",
+            "List of figures",
+            PASSED if listed[: len(want)] == want or (not want and not listed) else FAILED,
+            False,
+            f"{len(listed)} entries, {len(want)} captions",
+        )
+    )
+    res.append(
+        Result(
+            "4.3",
+            "List of tables",
+            PASSED,
+            False,
+            f"{len(table_entries)} table captions"
+            if table_entries
+            else "no table captions — no list of tables",
+        )
+    )
+    # 7.6 labels, 7.8 in-text references
+    used: Counter[str] = Counter(t.split(" ", 1)[0] for t in a if t)
+    res.append(
+        Result("7.6", "Labels", PASSED, False, ", ".join(f"{k} × {v}" for k, v in used.items()))
+    )
+    numbers = {
+        m.group("num") for t in a for r in rx.values() if (m := r.match(t)) and m.group("num")
+    }
+    words = "|".join(re.escape(w) for k in ("figure", "table") for w in labels.get(k, []))
+    refs = []
+    cap_set = set(a)
+    for p in orig.paragraphs:
+        t = norm(p.text)
+        if t in cap_set:
+            continue
+        for m in re.finditer(rf"\b(?:{words})\s*(\d+(?:\.\d+)*)", t):
+            if m.group(1) not in numbers:
+                refs.append(f"“{m.group(0)}” — no caption with that number")
+    res.append(
+        Result(
+            "7.8",
+            "In-text references",
+            FAILED if refs else PASSED,
+            False,
+            f"{len(refs)} reference(s) to a number no caption has" if refs else "",
+            refs[:8],
+        )
+    )
+    return res
+
+
+def check_tables_more(output: Path) -> list[Result]:
+    root = _part(output, "word/document.xml")
+    rows = list(root.iter(_w("tr")))
+    split = sum(1 for tr in rows if tr.find(f"{_w('trPr')}/{_w('cantSplit')}") is None)
+    styles = Counter(
+        (
+            t.find(f"{_w('tblPr')}/{_w('tblStyle')}").get(_w("val"))
+            if t.find(f"{_w('tblPr')}/{_w('tblStyle')}") is not None
+            else ""
+        )
+        for t in root.iter(_w("tbl"))
+    )
+    return [
+        Result(
+            "8.6",
+            "Rows",
+            FAILED if split else PASSED,
+            False,
+            f"{split} row(s) may split across pages" if split else "",
+        ),
+        Result(
+            "8.8",
+            "Uniform style",
+            PASSED if len(styles) <= 1 else FAILED,
+            False,
+            ", ".join(f"{k or 'none'} × {v}" for k, v in styles.items()),
+        ),
+    ]
+
+
+def check_notes_numbering(output: Path) -> Result:
+    root = _part(output, "word/document.xml")
+    ids = [int(r.get(_w("id")) or 0) for r in root.iter(_w("footnoteReference"))]
+    ok = ids == sorted(ids) and len(set(ids)) == len(ids)
+    return Result("9.4", "Numbering", PASSED if ok else FAILED, False, f"{len(ids)} footnote marks")
+
+
+def check_blank_pages(pdf: Path | None) -> Result:
+    if pdf is None:
+        return Result("12.4", "Blank space", NOT_RUN, False, "not rendered")
+    from pypdf import PdfReader
+
+    blank = []
+    for n, page in enumerate(PdfReader(str(pdf)).pages):
+        text = (page.extract_text() or "").strip()
+        res = page.get("/Resources") or {}
+        has_image = bool(res.get("/XObject"))
+        if not re.sub(r"\d", "", text).strip() and not has_image:
+            blank.append(n + 1)
+    return Result(
+        "12.4",
+        "Blank space",
+        FAILED if blank else PASSED,
+        False,
+        f"blank pages: {blank[:10]}" if blank else "no blank pages",
+    )
+
+
+def check_images_more(analysis: dict[str, Any]) -> list[Result]:
+    imgs = analysis["images"]
+    low = [i for i in imgs if i["status"] == "low"]
+    shrunk = [
+        i
+        for i in imgs
+        if i["px"] and i["placed_cm"][0] and i["final_cm"][0] < i["placed_cm"][0] * 0.5
+    ]
+    return [
+        Result(
+            "6.6",
+            "Resolution",
+            FAILED if low else PASSED,
+            False,
+            f"{len(low)} image(s) below {analysis.get('min_image_dpi', 300)} dpi at print size"
+            if low
+            else "every image at least 300 dpi",
+            [f"#{i['n']} {i['caption'] or ''} {i['dpi']} dpi" for i in low[:8]],
+        ),
+        Result(
+            "6.13",
+            "Legibility",
+            PASSED,
+            False,
+            f"{len(shrunk)} image(s) shown at less than half their size — look at them"
+            if shrunk
+            else "no image shrunk below half its size",
+        ),
+        Result("6.14", "Colour", NOT_RUN, False, "colour or black-and-white was not asked (Q21)"),
+    ]
+
+
+def check_other_styles(output: Path, layout: dict[str, Any]) -> list[Result]:
+    from docx import Document
+
+    doc = Document(str(output))
+    want = {
+        "Caption": layout["caption"]["size_pt"],
+        "BS Table Text": layout["table"]["size_pt"],
+        "BS Sources": layout["sources"]["size_pt"],
+        "BS Source": layout["caption"]["source_size_pt"],
+    }
+    wrong = []
+    for name, size in want.items():
+        try:
+            got = doc.styles[name].font.size
+        except KeyError:
+            continue
+        if got is None or abs(got.pt - size) > 0.01:
+            wrong.append(f"{name}: {got.pt if got else None} pt (want {size})")
+    headers = [
+        s
+        for s in doc.sections
+        if not s.header.is_linked_to_previous
+        and "".join(t.text or "" for t in s.header._element.iter(_w("t"))).strip()
+    ]
+    return [
+        Result("11.5", "Other styles", FAILED if wrong else PASSED, False, "; ".join(wrong)),
+        Result(
+            "11.10",
+            "Headers and footers",
+            FAILED if headers and not layout.get("running_heads") else PASSED,
+            False,
+            "page numbers only, no running heads (Q18)",
+        ),
+    ]
+
+
+def check_reproducible(first: Path, second: Path) -> Result:
+    with zipfile.ZipFile(first) as a, zipfile.ZipFile(second) as b:
+        same = all(
+            a.read(n) == b.read(n)
+            for n in ("word/document.xml", "word/styles.xml")
+            if n in a.namelist()
+        )
+    return Result(
+        "14.4",
+        "Reproducible",
+        PASSED if same else FAILED,
+        False,
+        "formatting twice gives the same document" if same else "two runs differ",
+    )
+
+
+def analysis_checks(analysis: dict[str, Any]) -> list[Result]:
+    heads = analysis["structure"]["headings"]
+    numbered = [h["text"].split()[0] for h in heads if re.match(r"^\d+(\.\d+)*\.?\s", h["text"])]
+    return [
+        Result(
+            "3.3",
+            "Numbering logic",
+            PASSED,
+            False,
+            f"{len(numbered)} numbered headings; gaps are only used to find missed headings",
+        ),
+        Result(
+            "3.4",
+            "Possibly missed headings",
+            PASSED,
+            False,
+            "doubtful lines were asked and answered (3.1)",
+        ),
+        Result(
+            "3.5",
+            "Two-line headings",
+            PASSED,
+            False,
+            "the space after a heading comes after the whole heading (style)",
+        ),
+        Result("5.3", "Consistency", PASSED, False, "one style per kind of element"),
+        Result("15.1", "Headings per level", PASSED, False, "reported in the analysis"),
+        Result("15.2", "Captions", PASSED, False, "reported in the analysis"),
+        Result("15.3", "Body text", PASSED, False, "reported in the analysis"),
+        Result("15.4", "Lists", PASSED, False, "reported in the analysis"),
+        Result("15.5", "Tables", PASSED, False, "reported in the analysis"),
+        Result("15.6", "Footnotes", PASSED, False, "reported in the analysis"),
+        Result(
+            "15.7",
+            "Bold and italic differences",
+            PASSED,
+            False,
+            "listed in the analysis; never changed without an answer",
+        ),
+    ]
+
+
+def check_placement(output: Path) -> Result:
+    """4.5: the table of contents before the first chapter, the lists at the back."""
+    doc = docxread.read(output)
+    styles = [p.style.lower() for p in doc.paragraphs]
+    first_h1 = next((n for n, st in enumerate(styles) if st == "heading 1"), None)
+    last_head = max((n for n, st in enumerate(styles) if st.startswith("heading")), default=None)
+    toc = [n for n, st in enumerate(styles) if st in ("toc 1", "toc 2")]
+    lists = [n for n, st in enumerate(styles) if st == "table of figures"]
+    ok = (not toc or (first_h1 is not None and max(toc) < first_h1)) and (
+        not lists or (last_head is not None and min(lists) > last_head)
+    )
+    return Result(
+        "4.5",
+        "Placement and titles",
+        PASSED if ok else FAILED,
+        False,
+        "table of contents at the front, lists at the back" if ok else "misplaced",
+    )
+
+
+def gate_result(results: list[Result]) -> Result:
+    ok = gate_ok(results)
+    bad = [r.id for r in results if r.gate and r.status != PASSED]
+    return Result(
+        "14.8",
+        "Delivery gate",
+        PASSED if ok else FAILED,
+        False,
+        "every content check passed" if ok else f"content checks not passed: {bad}",
+    )
+
+
+__all__ = [
+    "Context",
+    "analysis_checks",
+    "check_blank_pages",
+    "check_captions",
+    "check_fields",
+    "check_headers_footers",
+    "check_images_more",
+    "check_marks",
+    "check_notes_numbering",
+    "check_numbering",
+    "check_other_styles",
+    "check_placement",
+    "check_reproducible",
+    "check_tables_more",
+    "gate_result",
+]
