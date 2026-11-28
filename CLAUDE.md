@@ -23,6 +23,8 @@ Run every `uv` command from inside the app's folder.
 - `/srv/book-formatter/format-book.sh` (Kristiaan's SSH command) uses `/srv/bookcraft/current/romans`
   and holds a shared lock on `/srv/bookcraft/state/jobs.lock`, so a deploy waits for running jobs.
 - So: a change goes live only by pushing to `master` with green CI. `deploy.py --status` / `--rollback`.
+- Why a release failed its smoke test: `/var/log/bookcraft-deploy.log` (the error) and
+  `/srv/bookcraft/state/book-susanne-errors.log` (every failed book-susanne step or content gate).
 
 ## Server needs (book_susanne)
 
