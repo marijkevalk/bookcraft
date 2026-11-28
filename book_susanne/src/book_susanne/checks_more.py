@@ -369,9 +369,23 @@ def check_blank_pages(pdf: Path | None) -> Result:
     )
 
 
-def check_images_more(analysis: dict[str, Any]) -> list[Result]:
+def check_images_more(analysis: dict[str, Any], output: Path | None = None) -> list[Result]:
+    """6.6 measured on the file that goes out (so a swapped-in image counts with
+    its own pixels); 6.13 from the analysis."""
     imgs = analysis["images"]
-    low = [i for i in imgs if i["status"] == "low"]
+    min_dpi = analysis.get("min_image_dpi", 300)
+    caps = {i["n"]: i["caption"] for i in imgs}
+    if output is not None:
+        from book_susanne.checker import _images
+
+        low = []
+        for n, img in enumerate(_images(output), start=1):
+            if img.px and img.cx_cm:
+                dpi = round(img.px[0] / (img.cx_cm / 2.54))
+                if dpi < min_dpi:
+                    low.append({"n": n, "caption": caps.get(n), "dpi": dpi})
+    else:
+        low = [i for i in imgs if i["status"] == "low"]
     shrunk = [
         i
         for i in imgs
@@ -383,7 +397,7 @@ def check_images_more(analysis: dict[str, Any]) -> list[Result]:
             "Resolution",
             FAILED if low else PASSED,
             False,
-            f"{len(low)} image(s) below {analysis.get('min_image_dpi', 300)} dpi at print size"
+            f"{len(low)} image(s) below {min_dpi} dpi at print size"
             if low
             else "every image at least 300 dpi",
             [f"#{i['n']} {i['caption'] or ''} {i['dpi']} dpi" for i in low[:8]],

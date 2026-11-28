@@ -136,7 +136,7 @@ manuscript now (11 pt / 16 pt), our proposal (10.5 pt / 14 pt), and in between
 
 **F7 — Swap in delivered images** (client to-do 3: "Later correct invoegen").
 When the client delivers better image files, the tool puts them in at the same
-place, keeping size, caption and number.
+place, keeping size, caption and number. — **built 2026-11-28**: `book-susanne swap-image --book DIR 3.1 FILE` (by caption number or the report's image number; `images` lists them). The file is kept read-only in the book project; every output then carries it at the same place and width (a file of another shape only with `--new-shape`: the height follows it). 6.2 proves exactly that file is in place, 6.4 that it isn't distorted, 6.6 measures the resolution of what goes out; the report lists each swap (0.10).
 
 **F13 — Manual changes carried over** (decided 2026-11-28 — as easy and clear
 for the user as possible). Every round is kept. The user may edit a delivered

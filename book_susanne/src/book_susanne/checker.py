@@ -197,7 +197,8 @@ class Context:
     # as a typed table-of-contents line stays
     removed_paragraphs: list[str] = field(default_factory=list)
     removed_links: set[str] = field(default_factory=set)  # link targets removed on purpose
-    swapped_images: set[str] = field(default_factory=set)  # sha256 of originals swapped (F7)
+    # images swapped on purpose (F7, 0.10): original sha256 → the delivered file's
+    swapped_images: dict[str, str] = field(default_factory=dict)
     # headings whose number gap became a tab for the hanging indent (0.15)
     number_tabs: set[str] = field(default_factory=set)
 
@@ -721,9 +722,22 @@ class _Img:
     floating: bool
     linked: bool
     para_exact_spacing: bool
+    px: tuple[int, int] | None = None  # the file's pixels (None: not a bitmap)
 
 
 WINDOW = 40  # characters of text on each side that pin an image's position
+
+
+def _pixels(data: bytes) -> tuple[int, int] | None:
+    from io import BytesIO
+
+    from PIL import Image, UnidentifiedImageError
+
+    try:
+        with Image.open(BytesIO(data)) as im:
+            return (int(im.size[0]), int(im.size[1]))
+    except (UnidentifiedImageError, OSError, ValueError):
+        return None
 
 
 def _images(path: Path) -> list[_Img]:
@@ -732,10 +746,13 @@ def _images(path: Path) -> list[_Img]:
         rels = etree.fromstring(z.read("word/_rels/document.xml.rels"))
         targets = {str(r.get("Id")): str(r.get("Target") or "") for r in rels}
         blobs = {}
+        pixels: dict[str, tuple[int, int] | None] = {}
         for rid, target in targets.items():
             name = "word/" + target if not target.startswith("/") else target.lstrip("/")
             if name in z.namelist():
-                blobs[rid] = hashlib.sha256(z.read(name)).hexdigest()
+                data = z.read(name)
+                blobs[rid] = hashlib.sha256(data).hexdigest()
+                pixels[rid] = _pixels(data)
     paras = [p for p in root.iter(_w("p"))]
     # Where an image sits = the text right before and after it, in one
     # whitespace-collapsed stream: splitting or joining paragraphs around it
@@ -799,6 +816,7 @@ def _images(path: Path) -> list[_Img]:
                     floating,
                     linked,
                     exact,
+                    pixels.get(embed or ""),
                 )
             )
     return out
@@ -813,13 +831,27 @@ def check_images(original: Path, output: Path, ctx: Context) -> list[Result]:
     files = [
         n + 1
         for n, (x, y) in enumerate(pairs)
-        if x.sha != y.sha and x.sha not in ctx.swapped_images
+        if y.sha != ctx.swapped_images.get(x.sha, x.sha)  # the original, or exactly its swap
     ]
     moved = [n + 1 for n, (x, y) in enumerate(pairs) if (x.before, x.after) != (y.before, y.after)]
+
+    def swapped_ok(y: _Img) -> bool:
+        """A swapped image is shown in its own shape, uncropped."""
+        return (
+            y.px is not None
+            and y.px[1] > 0
+            and abs(y.ratio - y.px[0] / y.px[1]) <= 0.01 * y.ratio
+            and not y.crop
+        )
+
     distorted = [
         n + 1
         for n, (x, y) in enumerate(pairs)
-        if abs(x.ratio - y.ratio) > 0.002 or x.crop != y.crop
+        if (
+            not swapped_ok(y)
+            if x.sha in ctx.swapped_images
+            else (abs(x.ratio - y.ratio) > 0.002 or x.crop != y.crop)
+        )
     ]
     too_wide = [n + 1 for n, y in enumerate(b) if y.cx_cm > text_w + 0.01]
     alt = [n + 1 for n, (x, y) in enumerate(pairs) if x.alt != y.alt]

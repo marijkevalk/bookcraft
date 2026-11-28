@@ -60,8 +60,11 @@ def build(
     body: tuple[float, float] | None = None,
     removed_links: set[str] | None = None,
     render_pdf: bool = True,
+    swaps: dict[str, Path] | None = None,
 ) -> Built:
-    res = format_book(original, out_docx, st, layout, mode, body=body, removed_links=removed_links)
+    res = format_book(
+        original, out_docx, st, layout, mode, body=body, removed_links=removed_links, swaps=swaps
+    )
     if mode == "ebook":
         return Built(res, out_docx, None, None, "e-book: no pages to number")
     if not render_pdf or not render.available():
@@ -70,7 +73,15 @@ def build(
     pdf = render.to_pdf(out_docx, workdir)
     pages = page_map(pdf, res)
     res = format_book(
-        original, out_docx, st, layout, mode, body=body, removed_links=removed_links, pages=pages
+        original,
+        out_docx,
+        st,
+        layout,
+        mode,
+        body=body,
+        removed_links=removed_links,
+        pages=pages,
+        swaps=swaps,
     )
     pdf = render.to_pdf(out_docx, workdir)
     return Built(res, out_docx, pdf, render.page_count(pdf))

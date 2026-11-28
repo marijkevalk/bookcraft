@@ -112,6 +112,27 @@ class Book:
             if sha256(path) != v["sha256"]:
                 raise ProjectError(f"original {v['file']} has changed — stopping")
 
+    def swaps(self) -> dict[str, Path]:
+        """Images the client delivered (F7): original image sha256 → file."""
+        out: dict[str, Path] = {}
+        for item in self.settings().get("image_swaps") or []:
+            path = self.root / item["file"]
+            if sha256(path) != item["sha256"]:
+                raise ProjectError(f"delivered image {item['file']} has changed — stopping")
+            out[item["original_sha"]] = path
+        return out
+
+    def add_image(self, original_sha: str, image: Path) -> Path:
+        """Keep a delivered image file in the project, read-only, under a name
+        that never collides."""
+        folder = self.root / "images"
+        folder.mkdir(parents=True, exist_ok=True)
+        n = len(list(folder.iterdir())) + 1
+        target = folder / f"{n:03d}-{original_sha[:8]}-{image.name}"
+        shutil.copy2(image, target)
+        target.chmod(stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
+        return target
+
     def add_version(self, manuscript: Path) -> Path:
         """Copy a (newer) manuscript in as the next version, read-only."""
         if manuscript.suffix.lower() != ".docx":

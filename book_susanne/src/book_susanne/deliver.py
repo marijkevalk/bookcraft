@@ -48,6 +48,7 @@ def changes(res: formatter.FormatResult, mode: str) -> list[tuple[str, str, int]
         ("0.1", "Headings set in the heading styles", len(res.headings)),
         ("0.3", "Empty paragraphs used as spacing removed", c["0.3"]),
         ("0.5", "Manual line breaks turned into paragraph breaks (e-book)", c["0.5"]),
+        ("0.10", "Images swapped for files the client delivered", len(res.swapped)),
         ("0.6", "Manual page breaks removed (chapters start on a new page by style)", c["0.6"]),
         (
             "0.7",
@@ -177,6 +178,7 @@ def print_checks(
     removed_links: set[str],
     work: Path,
     body: tuple[float, float] | None = None,
+    swaps: dict[str, Path] | None = None,
 ) -> list[Result]:
     res = built.result
     ctx = checker.Context(
@@ -185,6 +187,7 @@ def print_checks(
         removed_paragraphs=res.removed_paragraphs,
         removed_links=removed_links,
         number_tabs=res.number_tabs,
+        swapped_images=res.swapped,
     )
     results = _common(manuscript, built.docx, res, a, layout, ctx, built.pdf is not None)
     results += checker.check_print_layout(built.docx, ctx)
@@ -199,12 +202,13 @@ def print_checks(
         body=body,
         removed_links=removed_links,
         pages=build.page_map(built.pdf, res) if built.pdf else None,
+        swaps=swaps,
     )
     results += [
         checks_more.check_headers_footers(manuscript, built.docx),
         *checks_more.check_tables_more(built.docx),
         checks_more.check_blank_pages(built.pdf),
-        *checks_more.check_images_more(a),
+        *checks_more.check_images_more(a, built.docx),
         *checks_more.check_other_styles(built.docx, layout),
         checks_more.check_reproducible(built.docx, again),
         Result(
@@ -228,13 +232,21 @@ def ebook_checks(
     layout: dict[str, Any],
     removed_links: set[str],
     work: Path,
+    body: tuple[float, float] | None = None,
+    swaps: dict[str, Path] | None = None,
 ) -> list[Result]:
     ctx = checker.Context(
-        "ebook", layout, removed_paragraphs=res.removed_paragraphs, removed_links=removed_links
+        "ebook",
+        layout,
+        removed_paragraphs=res.removed_paragraphs,
+        removed_links=removed_links,
+        swapped_images=res.swapped,
     )
     results = _common(manuscript, out, res, a, layout, ctx, rendered=True)
     again = work / "_again_ebook.docx"
-    formatter.format_book(manuscript, again, st, layout, "ebook", removed_links=removed_links)
+    formatter.format_book(
+        manuscript, again, st, layout, "ebook", body=body, removed_links=removed_links, swaps=swaps
+    )
     results += checker.check_ebook(out)
     results += [
         checks_more.check_reproducible(out, again),

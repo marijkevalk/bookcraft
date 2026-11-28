@@ -97,6 +97,7 @@ def make_samples(
     workdir: Path,
     removed_links: set[str] | None = None,
     render_pdf: bool = True,
+    swaps: dict[str, Path] | None = None,
 ) -> list[Sample]:
     workdir.mkdir(parents=True, exist_ok=True)
     out: list[Sample] = []
@@ -114,6 +115,7 @@ def make_samples(
             "print",
             body=(float(size), float(line)),
             removed_links=removed_links,
+            swaps=swaps,
         )
         title = _choose_chapter(Document(str(full)))
         if title is None:

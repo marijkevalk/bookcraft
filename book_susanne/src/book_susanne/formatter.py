@@ -47,6 +47,7 @@ class FormatResult:
     figure_entries: list[tuple[str, str]] = field(default_factory=list)  # caption text, bookmark
     table_entries: list[tuple[str, str]] = field(default_factory=list)
     number_tabs: set[str] = field(default_factory=set)  # headings whose number gap became a tab
+    swapped: dict[str, str] = field(default_factory=dict)  # image sha256: original → delivered
     split_sources: set[str] = field(default_factory=set)  # caption sources now their own line
     list_titles: list[str] = field(default_factory=list)  # lists of figures/tables at the back
     changes: Counter[str] = field(default_factory=Counter)  # allowed change id → count (PRD 0.x)
@@ -1111,6 +1112,49 @@ def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) 
     return header_texts
 
 
+R_EMBED = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed"
+
+
+def _swap_images(doc: Any, swaps: dict[str, Path]) -> dict[str, str]:
+    """F7: images the client delivered go in at the same place and width; the
+    height follows the new file's shape. Returns original → new sha256."""
+    import hashlib
+
+    from PIL import Image
+
+    done: dict[str, str] = {}
+    new_rid: dict[str, str] = {}
+    old_rids: set[str] = set()
+    for blip in list(doc.element.body.iter(f"{{{A}}}blip")):
+        rid = blip.get(R_EMBED)
+        if not rid or rid not in doc.part.rels:
+            continue
+        sha = hashlib.sha256(doc.part.rels[rid].target_part.blob).hexdigest()
+        if sha not in swaps:
+            continue
+        path = swaps[sha]
+        if sha not in new_rid:
+            new_rid[sha], _image = doc.part.get_or_add_image(str(path))
+            done[sha] = hashlib.sha256(path.read_bytes()).hexdigest()
+        blip.set(R_EMBED, new_rid[sha])
+        old_rids.add(rid)
+        with Image.open(path) as im:
+            w, h = im.size
+        drawing = next(a for a in blip.iterancestors() if a.tag == qn("w:drawing"))
+        ext = drawing.find(f".//{{{WP}}}extent")
+        if ext is not None and w:
+            cy = str(int(int(ext.get("cx") or 0) * h / w))
+            ext.set("cy", cy)
+            for a_ext in drawing.iter(f"{{{A}}}ext"):
+                if a_ext.getparent().tag == f"{{{A}}}xfrm":
+                    a_ext.set("cy", cy)
+        for crop in list(drawing.iter(f"{{{A}}}srcRect")):
+            crop.getparent().remove(crop)  # the old picture's crop is not the new one's
+    for rid in old_rids:
+        doc.part.drop_rel(rid)
+    return done
+
+
 def _fit_images(doc: Any, layout: dict[str, Any], mode: str) -> None:
     pg = layout["page"]
     text_w = Cm(pg["trim_cm"][0] - pg["margins_cm"]["inside"] - pg["margins_cm"]["outside"])
@@ -1261,6 +1305,7 @@ def format_book(
     body: tuple[float, float] | None = None,
     removed_links: set[str] | None = None,
     pages: dict[str, int] | None = None,
+    swaps: dict[str, Path] | None = None,
 ) -> FormatResult:
     """Restyle a copy of `original` into `out` for `mode` ('print' or 'ebook').
 
@@ -1472,6 +1517,8 @@ def format_book(
                         for e in rp.findall(qn(f"w:{tag}")):
                             rp.remove(e)
 
+    result.swapped = _swap_images(doc, swaps or {})
+    result.changes["0.10"] = len(result.swapped)
     result.styled |= _tables(doc, roles, layout, mode)
     if ebook:
         _ebook_paragraphs(doc, result.changes)

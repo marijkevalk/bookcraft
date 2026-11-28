@@ -8,6 +8,8 @@
     book-susanne approve --book DIR ROUND --by NAME [--body B]
     book-susanne format --book DIR                   step 4: Delivery 2 (three DOCX files)
     book-susanne print-pdf --book DIR                phase 2: print PDFs (after approval)
+    book-susanne images --book DIR                   the images: number, caption, dpi
+    book-susanne swap-image --book DIR 3.1 FILE      put a delivered image in place (F7)
 
 Each step is a separate run; nothing moves on by itself (brief §1).
 """
@@ -145,6 +147,107 @@ def _analysed(book: Book) -> tuple[Any, Any, dict[str, Any], dict[str, Any], Pat
     return doc, st, analyse(doc, st, layout, manuscript), layout, manuscript
 
 
+def _swaps(book: Book) -> dict[str, Path]:
+    try:
+        return book.swaps()
+    except ProjectError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+def _swap_notes(book: Book) -> list[str]:
+    """0.10: every swapped image, old and new file."""
+    return [
+        f"Image #{s['image']} ({s.get('caption') or 'no caption'}) swapped for "
+        f"{Path(s['file']).name} — {s['dpi']} dpi at its print size."
+        for s in book.settings().get("image_swaps") or []
+    ]
+
+
+def _image_number(which: str, images: list[dict[str, Any]]) -> int:
+    """'#5' or '5' (the image number in the report) or a caption number ('3.1',
+    'Abbildung 3.1')."""
+    w = which.strip()
+    if re.fullmatch(r"#?\d+", w):
+        n = int(w.lstrip("#"))
+        if not 1 <= n <= len(images):
+            raise click.BadParameter(f"there is no image #{n} (1–{len(images)})")
+        return n
+    num = re.search(r"(\d+(?:\.\d+)*)\s*$", w)
+    hits = [
+        i["n"] for i in images if num and i["caption"] and i["caption"].endswith(" " + num.group(1))
+    ]
+    if len(hits) != 1:
+        raise click.BadParameter(
+            f"{len(hits)} images match “{which}” — use the image number from the report (#N)"
+        )
+    return int(hits[0])
+
+
+@cli.command()
+@click.option("--book", "book_dir", type=click.Path(file_okay=False))
+@click.option("--name")
+def images(book_dir: str | None, name: str | None) -> None:
+    """List the book's images: number, caption, resolution, swapped or not."""
+    book = _book(book_dir, name)
+    _doc, _st, a, _layout, _ms = _analysed(book)
+    swapped = {s["image"]: s for s in book.settings().get("image_swaps") or []}
+    for i in a["images"]:
+        s = swapped.get(i["n"])
+        state = f"swapped → {Path(s['file']).name} ({s['dpi']} dpi)" if s else f"{i['dpi']} dpi"
+        click.echo(f"#{i['n']:<3} {i['caption'] or '(no caption)':<22} {state}")
+
+
+@cli.command("swap-image")
+@click.option("--book", "book_dir", type=click.Path(file_okay=False))
+@click.option("--name")
+@click.argument("which")
+@click.argument("image_file", type=click.Path(exists=True, dir_okay=False))
+@click.option("--new-shape", is_flag=True, help="accept a file of a different shape")
+def swap_image(
+    book_dir: str | None, name: str | None, which: str, image_file: str, new_shape: bool
+) -> None:
+    """Put a better image file the client delivered in place of image WHICH (F7)."""
+    from PIL import Image, UnidentifiedImageError
+
+    book = _book(book_dir, name)
+    _doc, _st, a, _layout, manuscript = _analysed(book)
+    placed = checker._images(manuscript)
+    if len(placed) != len(a["images"]):
+        raise click.ClickException("the images could not be matched up — swap by hand")
+    n = _image_number(which, a["images"])
+    info, orig = a["images"][n - 1], placed[n - 1]
+    try:
+        with Image.open(image_file) as im:
+            w, h = im.size
+    except (UnidentifiedImageError, OSError) as exc:
+        raise click.ClickException(f"not an image file: {exc}") from exc
+    if abs(w / h - orig.ratio) > 0.02 * orig.ratio and not new_shape:
+        raise click.ClickException(
+            f"the new file is {w} × {h} px — a different shape from image #{n} "
+            f"(width/height {orig.ratio:.2f} vs {w / h:.2f}); crop it to the same shape, "
+            "or add --new-shape (the width stays, the height changes)"
+        )
+    dpi = round(w / (info["final_cm"][0] / 2.54)) if info["final_cm"][0] else 0
+    stored = book.add_image(orig.sha, Path(image_file))
+    settings = book.settings()
+    swaps = [s for s in settings.get("image_swaps") or [] if s["original_sha"] != orig.sha]
+    swaps.append(
+        {
+            "image": n,
+            "caption": info["caption"],
+            "original_sha": orig.sha,
+            "file": str(stored.relative_to(book.root)),
+            "sha256": sha256(stored),
+            "dpi": dpi,
+            "date": datetime.now(UTC).date().isoformat(),
+        }
+    )
+    settings["image_swaps"] = swaps
+    book.save_settings(settings)
+    warn = "" if dpi >= a.get("min_image_dpi", 300) else " — still below 300 dpi"
+    click.echo(f"image #{n} ({info['caption'] or 'no caption'}) → {stored.name}: {dpi} dpi{warn}")
+
+
 def _ready(book: Book) -> tuple[Structure, dict[str, Any], dict[str, Any], Path]:
     """A fresh analysis; refuses while a heading is undecided."""
     try:
@@ -189,6 +292,7 @@ def preview(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
     book = _book(book_dir, name)
     st, a, layout, manuscript = _ready(book)
     removed_links = set(book.settings().get("removed_links") or [])
+    swaps = _swaps(book)
     out = book.new_round()
     work = out / "_internal"
     work.mkdir()
@@ -202,11 +306,14 @@ def preview(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             work,
             removed_links=removed_links,
             render_pdf=not no_pdf,
+            swaps=swaps,
         )
         deliver.tag(built.docx, book, out, "structure-preview")
-        results = deliver.print_checks(manuscript, built, st, a, layout, removed_links, work)
+        results = deliver.print_checks(
+            manuscript, built, st, a, layout, removed_links, work, swaps=swaps
+        )
         made = samples.make_samples(
-            manuscript, st, layout, out, work, removed_links, render_pdf=not no_pdf
+            manuscript, st, layout, out, work, removed_links, render_pdf=not no_pdf, swaps=swaps
         )
         results += [
             checker.Result(
@@ -255,7 +362,8 @@ def preview(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             "Delivery 1 — structure preview and sample pages",
             [
                 "Body text: choose one of the sample pages "
-                f"({', '.join(s.label for s in made)}) — then book-susanne approve."
+                f"({', '.join(s.label for s in made)}) — then book-susanne approve.",
+                *_swap_notes(book),
             ],
             built.pages,
             deliver.changes(built.result, "print"),
@@ -340,6 +448,7 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
     size, line = (float(x) for x in settings["body"])
     st, a, layout, manuscript = _ready(book)
     removed_links = set(settings.get("removed_links") or [])
+    swaps = _swaps(book)
     out = book.new_round()
     work = out / "_internal"
     work.mkdir()
@@ -354,6 +463,7 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             body=(size, line),
             removed_links=removed_links,
             render_pdf=not no_pdf,
+            swaps=swaps,
         )
         hard = out / "Hardcover_Formatted.docx"
         shutil.copy2(paper.docx, hard)
@@ -361,7 +471,14 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
         deliver.tag(hard, book, out, "hardcover")
         ebook = out / "Ebook_Formatted.docx"
         eres = formatter.format_book(
-            manuscript, ebook, st, layout, "ebook", body=(size, line), removed_links=removed_links
+            manuscript,
+            ebook,
+            st,
+            layout,
+            "ebook",
+            body=(size, line),
+            removed_links=removed_links,
+            swaps=swaps,
         )
         deliver.tag(ebook, book, out, "ebook")
 
@@ -378,7 +495,7 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             ),
         ]
         p_res = deliver.print_checks(
-            manuscript, paper, st, a, layout, removed_links, work, (size, line)
+            manuscript, paper, st, a, layout, removed_links, work, (size, line), swaps
         )
         h_res = [r for r in p_res if r.id != "12.1"]
         h_res += [
@@ -391,7 +508,9 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
                 "11.13", "Paperback vs hardcover", checker.PASSED, False, "see the hardcover"
             ),
         ]
-        e_res = deliver.ebook_checks(manuscript, ebook, eres, st, a, layout, removed_links, work)
+        e_res = deliver.ebook_checks(
+            manuscript, ebook, eres, st, a, layout, removed_links, work, (size, line), swaps
+        )
         print_only = {"4.6": "e-book only", **{f"13.{n}": "e-book only" for n in range(1, 10)}}
         ebook_only = {
             "4.4": "no page numbers in an e-book",
@@ -420,7 +539,10 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             out.name.replace("-", " "),
             _title(a, manuscript),
             "Delivery 2 — paperback, hardcover and e-book",
-            [f"Body text {size:g} pt, {line:g} pt from line to line (approved choice)."],
+            [
+                f"Body text {size:g} pt, {line:g} pt from line to line (approved choice).",
+                *_swap_notes(book),
+            ],
             paper.pages,
             deliver.changes(paper.result, "print"),
         )
