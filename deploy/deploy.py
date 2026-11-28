@@ -171,25 +171,28 @@ def fetch_ci_runs(sha: str) -> list[dict[str, object]]:
 
 
 def build(root: Path, sha: str) -> Path:
+    """Build releases/<sha> in place.
+
+    Built where it will run: a Python environment cannot be moved afterwards
+    (its commands keep the old path), so there is no build-then-rename. The
+    .deploy-ok marker, written last, says the release is complete.
+    """
     final = root / "releases" / sha
     if (final / ".deploy-ok").exists():
         return final
-    tmp = root / "releases" / f".{sha}.tmp"
-    shutil.rmtree(tmp, ignore_errors=True)
-    tmp.mkdir(parents=True)
+    shutil.rmtree(final, ignore_errors=True)
+    final.mkdir(parents=True)
     archive = subprocess.Popen(
         ["git", "--git-dir", str(root / "repo.git"), "archive", sha],
         stdout=subprocess.PIPE,
     )
-    subprocess.run(["tar", "-x", "-C", str(tmp)], stdin=archive.stdout, check=True)
+    subprocess.run(["tar", "-x", "-C", str(final)], stdin=archive.stdout, check=True)
     if archive.wait() != 0:
         raise RuntimeError("git archive failed")
     for app in APPS:
-        if (tmp / app / "pyproject.toml").exists():
-            run(["uv", "sync", "--frozen", "--no-progress", "-q"], cwd=tmp / app)
-    (tmp / ".deploy-ok").write_text(f"{sha}\n{datetime.now().isoformat()}\n")
-    shutil.rmtree(final, ignore_errors=True)
-    tmp.rename(final)
+        if (final / app / "pyproject.toml").exists():
+            run(["uv", "sync", "--frozen", "--no-progress", "-q"], cwd=final / app)
+    (final / ".deploy-ok").write_text(f"{sha}\n{datetime.now().isoformat()}\n")
     return final
 
 
@@ -248,26 +251,22 @@ def report(title: str, body: str) -> None:
     if os.environ.get("DEPLOY_FAIL_SMOKE") or os.environ.get("DEPLOY_FAIL_POST"):
         title = f"TEST: {title}"
     log(f"REPORT: {title}")
-    try:
-        subprocess.run(
-            [
-                str(OPUS / ".venv/bin/python"),
-                "-m",
-                "opsboard.inbox",
-                title,
-                "--body",
-                "-",
-            ],
-            input=body,
-            text=True,
-            cwd=OPUS,
-            check=True,
-            capture_output=True,
-            env={**os.environ, "PYTHONPATH": "src/meta:src/core"},
-            timeout=60,
-        )
-    except Exception as exc:  # reporting must never break the deploy itself
-        log(f"could not write the inbox note: {exc}")
+    # The Opus dashboard module was renamed opsboard -> home; try both.
+    for module in ("home.inbox", "opsboard.inbox"):
+        try:
+            subprocess.run(
+                [str(OPUS / ".venv/bin/python"), "-m", module, title, "--body", "-"],
+                input=body,
+                text=True,
+                cwd=OPUS,
+                check=True,
+                capture_output=True,
+                env={**os.environ, "PYTHONPATH": "src/meta:src/core"},
+                timeout=60,
+            )
+            return
+        except Exception as exc:  # reporting must never break the deploy itself
+            log(f"could not write the inbox note via {module}: {exc}")
 
 
 # --- commands ---------------------------------------------------------------
