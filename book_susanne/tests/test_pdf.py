@@ -216,3 +216,13 @@ def test_book_file_notes_and_boxes(manuscript: Path, tmp_path: Path) -> None:
     assert pdfcheck.NOTE + "1" in words
     assert ["1", "Eine", "Fußnote", "mit", "Quelle", "2025"] in floating
     assert ["Kasten"] in floating and "Kasten" not in words
+
+
+def test_equations_are_read_and_page_numbers_dropped(manuscript: Path, tmp_path: Path) -> None:
+    words, _starts, _floating = pdfcheck.docx_tokens(_formatted(manuscript, tmp_path))
+    k = words.index("Formel")
+    assert words[k + 1 : k + 4] == ["a", "b", "c"]  # the equation a+b=c
+    # the footer's number, even when a text box is listed after it
+    assert pdfcheck._without_page_number("ein Absatz\n6\nKasten", 6) == "ein Absatz Kasten"
+    assert pdfcheck._without_page_number("Seite zu Ende\n12", 12) == "Seite zu Ende"
+    assert pdfcheck._without_page_number("Version 1.6 am Ende", 6) == "Version 1.6 am Ende"

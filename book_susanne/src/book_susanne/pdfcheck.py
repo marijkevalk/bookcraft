@@ -18,6 +18,7 @@ from book_susanne.structure import norm
 
 HYPHENS = "-‐‑­"
 NOTE = "\x00note:"  # a footnote mark in the book file's words
+M_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 ROMAN = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"]
 LABEL = re.compile(r"^(\d{1,3}|[a-zA-Z]|[ivxlcdmIVXLCDM]{1,4})$")
@@ -91,7 +92,7 @@ def docx_tokens(docx: Path) -> tuple[list[str], set[int], list[list[str]]]:
         )
         found: list[str] = []
         parts: list[str] = []
-        for r in p.iter(_w("r")):
+        for r in p.iter(_w("r"), f"{M_NS}r"):
             # only this paragraph's own runs (a text box has its own paragraphs);
             # deleted text is not shown
             holder = next(x for x in r.iterancestors() if x.tag in (_w("del"), _w("p")))
@@ -101,7 +102,7 @@ def docx_tokens(docx: Path) -> tuple[list[str], set[int], list[list[str]]]:
             if rp is not None and rp.find(_w("vanish")) is not None:
                 continue
             for c in r:
-                if c.tag == _w("t"):
+                if c.tag in (_w("t"), f"{M_NS}t"):  # text, and an equation's text
                     parts.append(c.text or "")
                 elif c.tag in (_w("tab"), _w("br"), _w("cr")):
                     parts.append(" ")
@@ -125,16 +126,25 @@ def docx_tokens(docx: Path) -> tuple[list[str], set[int], list[list[str]]]:
     return tokens, starts, floating
 
 
+def _without_page_number(text: str, number: int) -> str:
+    """The page number in the footer comes at the end of a page's text — or just
+    before a text box the PDF lists last. Its last appearance near the end goes;
+    a word hyphenated across the page break then joins up with the next page."""
+    tail = len(text) - 120
+    hits = [m for m in re.finditer(rf"(?<![\d.,]){number}(?![\d.,])", text) if m.start() >= tail]
+    if not hits:
+        return text
+    m = hits[-1]
+    return (text[: m.start()].rstrip() + " " + text[m.end() :].lstrip()).strip()
+
+
 def pdf_tokens(pdf: Path) -> list[str]:
     """The PDF's words in reading order, page numbers left out."""
     from pypdf import PdfReader
 
     texts = []
     for n, page in enumerate(PdfReader(str(pdf)).pages):
-        text = (page.extract_text() or "").rstrip()
-        # the page number in the footer comes last; a word hyphenated across
-        # the page break then joins up with the next page
-        texts.append(re.sub(rf"\s*(?<!\d){n + 1}$", "", text))
+        texts.append(_without_page_number((page.extract_text() or "").rstrip(), n + 1))
     return _tokens("\n".join(texts))
 
 
@@ -183,7 +193,7 @@ def compare(
             i, j = joined  # a word the PDF reader split or joined: the same letters
             continue
         issues.append(
-            f"after “{' '.join(a[max(0, i - 6) : i])}”: book file “{' '.join(a[i : i + 6])}” — "
+            f"after “{_show(a[max(0, i - 6) : i])}”: book file “{_show(a[i : i + 6])}” — "
             f"PDF “{' '.join(b[j : j + 6])}”"
         )
         i, j = _resync(a, b, i, j)
@@ -192,11 +202,15 @@ def compare(
         pending.remove(block)
     if not issues:
         if i < len(a):
-            issues.append(f"missing at the end of the PDF: “{' '.join(a[i : i + 8])}”")
+            issues.append(f"missing at the end of the PDF: “{_show(a[i : i + 8])}”")
         if j < len(b):
             issues.append(f"extra at the end of the PDF: “{' '.join(b[j : j + 8])}”")
     issues += [f"not found in the PDF: “{' '.join(f[:8])}”" for f in pending]
     return issues
+
+
+def _show(words: list[str]) -> str:
+    return " ".join(f"[{w[len(NOTE) :]}]" if w.startswith(NOTE) else w for w in words)
 
 
 def _joined(a: list[str], b: list[str], i: int, j: int) -> tuple[int, int] | None:

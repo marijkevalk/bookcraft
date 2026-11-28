@@ -325,7 +325,7 @@ def record(
         log_problem(
             f"{out}: content checks failed: "
             + "; ".join(
-                f"{name} {r.id} {r.status}: {r.detail[:200]} {r.items[:2]}"
+                f"{name} {r.id} {r.status}: {r.detail[:200]} {r.items[:8]}"
                 for name, rs in sets
                 for r in rs
                 if r.gate and r.status != checker.PASSED
