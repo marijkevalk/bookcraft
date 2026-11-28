@@ -147,6 +147,8 @@ file in Word and upload it again:
 - where a change can't be carried over automatically (for example a moved image), the tool asks;
 - the report lists every manual change under its own heading, and the checks compare with the original plus exactly those changes (Appendix A, 0.13 and 16).
 
+**Built 2026-11-28 (first version):** `book-susanne upload --book DIR EDITED.docx` reads the tag, compares with the exact file delivered, lists every change in plain words, and carries each text change it can place without guessing (the paragraph is in the manuscript once, in the same words, and the edit sits inside one piece of formatting; a removed paragraph) into a new manuscript version — so the next delivery has it in all three files (16.3). Edited paragraphs are paired by how alike they are, never by position. Not carried yet, listed as "needs you" (16.5): added paragraphs, edits across formatting, paragraphs the tool reshaped (a caption with its source split off, e-book line splits), and **layout changes — turning them into a setting ("only here" / "every element of this kind") is not built yet**. A file without a tag becomes a new manuscript version.
+
 **F8 — Checks.** Every output is compared with the original against the
 check list in Appendix A: everything must be identical except the listed
 allowed changes. Every run records the result of each check (passed / failed /

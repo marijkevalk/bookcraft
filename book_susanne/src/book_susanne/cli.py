@@ -10,6 +10,7 @@
     book-susanne print-pdf --book DIR                phase 2: print PDFs (after approval)
     book-susanne images --book DIR                   the images: number, caption, dpi
     book-susanne swap-image --book DIR 3.1 FILE      put a delivered image in place (F7)
+    book-susanne upload --book DIR EDITED.docx       carry hand edits over (F13)
 
 Each step is a separate run; nothing moves on by itself (brief §1).
 """
@@ -33,6 +34,7 @@ from book_susanne import (
     deliver,
     docxread,
     formatter,
+    manual,
     pdfcheck,
     printpdf,
     render,
@@ -248,6 +250,89 @@ def swap_image(
     click.echo(f"image #{n} ({info['caption'] or 'no caption'}) → {stored.name}: {dpi} dpi{warn}")
 
 
+@cli.command()
+@click.option("--book", "book_dir", type=click.Path(file_okay=False))
+@click.option("--name")
+@click.argument("uploaded", type=click.Path(exists=True, dir_okay=False))
+def upload(book_dir: str | None, name: str | None, uploaded: str) -> None:
+    """A delivered file the user edited in Word (F13): list every change and
+    carry the text changes into a new manuscript version."""
+    book = _book(book_dir, name)
+    try:
+        book.verify_originals()
+    except ProjectError as exc:
+        raise click.ClickException(str(exc)) from exc
+    if not uploaded.lower().endswith(".docx"):
+        raise click.ClickException("only .docx files can be uploaded")
+    kept = manual.copy_for_upload(Path(uploaded), book.root / "uploads")
+    settings = book.settings()
+    entries = list(settings.get("manual_changes") or [])
+    tag = manual.read_tag(kept)
+    today = datetime.now(UTC).date().isoformat()
+    if tag is None:
+        version = book.add_version(kept)
+        entries.append({"upload": kept.name, "from": None, "date": today, "changes": []})
+        settings["manual_changes"] = entries
+        book.save_settings(settings)
+        click.echo(f"no tag: this file is now manuscript version {version.name} (16.1)")
+        return
+    tag_book, round_name, kind = tag
+    if tag_book != book.root.name:
+        raise click.ClickException(f"this file was delivered for book “{tag_book}”, not this one")
+    delivered = book.root / "rounds" / round_name / manual.KIND_FILES[kind]
+    if not delivered.exists():
+        raise click.ClickException(f"the delivered file {delivered.name} is missing")
+    changes = manual.find_changes(delivered, kept)
+    if not changes:
+        click.echo(f"no changes against {round_name} ({kind})")
+        return
+    previous = book.manuscript()
+    scratch = book.root / "uploads" / f"{kept.stem}-manuscript.docx"
+    carried = manual.carry(changes, previous, scratch)
+    new_version = book.add_version(scratch) if carried else None
+    if carried:
+        scratch.unlink()
+    entries.append(
+        {
+            "upload": kept.name,
+            "from": f"{round_name} {kind}",
+            "date": today,
+            "previous": previous.name,
+            "version": new_version.name if new_version else None,
+            "reported": False,
+            "changes": [c.as_dict() for c in changes],
+        }
+    )
+    settings["manual_changes"] = entries
+    book.save_settings(settings)
+    for line in manual.summary(changes):
+        click.echo(line)
+    open_ = sum(1 for c in changes if not c.carried)
+    click.echo(
+        f"{carried} of {len(changes)} change(s) carried"
+        + (f" into manuscript version {new_version.name}" if new_version else "")
+        + (f"; {open_} need you" if open_ else "")
+    )
+
+
+def _manual(book: Book, outputs: list[Path]) -> tuple[list[checker.Result], list[str]]:
+    """16.x results and report lines for uploads since the last delivery."""
+    entries = [e for e in book.settings().get("manual_changes") or [] if not e.get("reported")]
+    if not entries:
+        return [], []
+    changes = [manual.Change(**c) for e in entries for c in e.get("changes", [])]
+    return manual.checks(book.root, entries, outputs), [
+        "<b>Manual changes</b> (F13): " + line for line in manual.summary(changes)
+    ]
+
+
+def _mark_reported(book: Book) -> None:
+    settings = book.settings()
+    for e in settings.get("manual_changes") or []:
+        e["reported"] = True
+    book.save_settings(settings)
+
+
 def _ready(book: Book) -> tuple[Structure, dict[str, Any], dict[str, Any], Path]:
     """A fresh analysis; refuses while a heading is undecided."""
     try:
@@ -328,6 +413,8 @@ def preview(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
                 "14.7", "Delivery complete", checker.PASSED, False, "preview, samples, report"
             ),
         ]
+        m_res, m_notes = _manual(book, [built.docx])
+        results += m_res
         results = deliver.finish(
             results,
             {
@@ -364,6 +451,7 @@ def preview(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
                 "Body text: choose one of the sample pages "
                 f"({', '.join(s.label for s in made)}) — then book-susanne approve.",
                 *_swap_notes(book),
+                *m_notes,
             ],
             built.pages,
             deliver.changes(built.result, "print"),
@@ -372,6 +460,7 @@ def preview(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
         if not no_pdf:
             write_pdf(html, out / "report.pdf")
         deliver.record(out, book, 1, files, [("Structure preview", results)], layout)
+        _mark_reported(book)
         book.verify_originals()
     except Exception as exc:
         raise _failed_round(out, exc) from exc
@@ -521,9 +610,10 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             "6.13": "print only — see the paperback",
             "8.6": "print only — an e-book has no pages",
         }
-        p_res = deliver.finish([*p_res, *files_ok], print_only)
-        h_res = deliver.finish([*h_res, *files_ok], print_only)
-        e_res = deliver.finish([*e_res, *files_ok], ebook_only)
+        m_res, m_notes = _manual(book, [paper.docx, hard, ebook])
+        p_res = deliver.finish([*p_res, *files_ok, *m_res], print_only)
+        h_res = deliver.finish([*h_res, *files_ok, *m_res], print_only)
+        e_res = deliver.finish([*e_res, *files_ok, *m_res], ebook_only)
         files = [
             deliver.describe(paper.docx, "paperback, 6 × 9 in", paper.pages),
             deliver.describe(hard, "hardcover, 6 × 9 in — the same interior", paper.pages),
@@ -542,6 +632,7 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             [
                 f"Body text {size:g} pt, {line:g} pt from line to line (approved choice).",
                 *_swap_notes(book),
+                *m_notes,
             ],
             paper.pages,
             deliver.changes(paper.result, "print"),
@@ -552,6 +643,7 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
         everything = [*p_res, *h_res, *e_res]
         sets = [("Paperback", p_res), ("Hardcover", h_res), ("E-book", e_res)]
         deliver.record(out, book, 2, files, sets, layout)
+        _mark_reported(book)
         book.verify_originals()
     except Exception as exc:
         raise _failed_round(out, exc) from exc
