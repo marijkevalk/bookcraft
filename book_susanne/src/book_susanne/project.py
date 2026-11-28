@@ -86,6 +86,7 @@ class Book:
         layout = deep_merge(load_profile(s.get("profile", "default")), s.get("overrides") or {})
         if s.get("language"):
             layout["language"] = s["language"]
+        layout["manual_layout"] = list(s.get("layout_here") or [])  # F13, kept "only here"
         return layout
 
     def answers(self) -> dict[str, str]:

@@ -228,3 +228,13 @@ def test_format_command(manuscript: Path, tmp_path: Path) -> None:
     assert any(p.text == " die erste Art mit Pfeil davor." for p in ebook.paragraphs) or any(
         p.text.endswith(" die erste Art mit Pfeil davor.") for p in ebook.paragraphs
     )
+
+
+def test_reproducible_ignores_how_empty_text_is_written(formatted, tmp_path: Path) -> None:
+    import shutil
+
+    _, out, _, _, _ = formatted
+    resaved = tmp_path / "resaved.docx"
+    shutil.copy2(out, resaved)
+    Document(str(resaved)).save(str(resaved))  # what tagging a delivered file does
+    assert checks_more.check_reproducible(out, resaved).status == checker.PASSED

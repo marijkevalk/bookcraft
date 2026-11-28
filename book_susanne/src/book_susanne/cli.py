@@ -11,6 +11,7 @@
     book-susanne images --book DIR                   the images: number, caption, dpi
     book-susanne swap-image --book DIR 3.1 FILE      put a delivered image in place (F7)
     book-susanne upload --book DIR EDITED.docx       carry hand edits over (F13)
+    book-susanne keep-layout --book DIR L1 here|kind  keep a hand-made layout change
 
 Each step is a separate run; nothing moves on by itself (brief §1).
 """
@@ -18,6 +19,7 @@ Each step is a separate run; nothing moves on by itself (brief §1).
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import sys
@@ -292,6 +294,13 @@ def upload(book_dir: str | None, name: str | None, uploaded: str) -> None:
     new_version = book.add_version(scratch) if carried else None
     if carried:
         scratch.unlink()
+    settings = book.settings()  # (re-read: add_version wrote versions)
+    answers = (settings.setdefault("answers", {}) or {}).setdefault("headings", {}) or {}
+    for c in changes:
+        kind_answer = manual.heading_answer(c) if c.kind == "layout" else None
+        if kind_answer:
+            answers[structure.norm(c.old)] = kind_answer
+    settings["answers"]["headings"] = answers
     entries.append(
         {
             "upload": kept.name,
@@ -309,10 +318,76 @@ def upload(book_dir: str | None, name: str | None, uploaded: str) -> None:
         click.echo(line)
     open_ = sum(1 for c in changes if not c.carried)
     click.echo(
-        f"{carried} of {len(changes)} change(s) carried"
+        f"{sum(1 for c in changes if c.carried)} of {len(changes)} change(s) carried"
         + (f" into manuscript version {new_version.name}" if new_version else "")
         + (f"; {open_} need you" if open_ else "")
     )
+
+
+def _find_change(book: Book, change_id: str) -> tuple[dict[str, Any], int, manual.Change]:
+    """The newest upload's layout change with this id that waits for a decision."""
+    settings = book.settings()
+    for e in reversed(settings.get("manual_changes") or []):
+        for k, c in enumerate(e.get("changes") or []):
+            open_ = not c["carried"] and not str(c.get("note", "")).startswith(manual.DROPPED)
+            if c["id"] == change_id.upper() and c["kind"] == "layout" and open_:
+                return settings, k, manual.Change(**c)
+    raise click.ClickException(f"no open layout change {change_id}")
+
+
+def _save_change(book: Book, settings: dict[str, Any], change: manual.Change) -> None:
+    for e in reversed(settings.get("manual_changes") or []):
+        for k, c in enumerate(e.get("changes") or []):
+            if c["id"] == change.id and c["old"] == change.old and c["kind"] == "layout":
+                e["changes"][k] = change.as_dict()
+                e["reported"] = False  # the next delivery reports the decision
+                book.save_settings(settings)
+                return
+
+
+@cli.command("keep-layout")
+@click.option("--book", "book_dir", type=click.Path(file_okay=False))
+@click.option("--name")
+@click.argument("change_id")
+@click.argument("scope", type=click.Choice(["here", "kind"]))
+def keep_layout(book_dir: str | None, name: str | None, change_id: str, scope: str) -> None:
+    """Keep a hand-made layout change (F13): only HERE, or for every paragraph of its KIND."""
+    book = _book(book_dir, name)
+    settings, _k, change = _find_change(book, change_id)
+    try:
+        where, value = manual.setting_for(change, scope)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    if where == "here":
+        here = [x for x in settings.get("layout_here") or [] if x["text"] != value["text"]]
+        settings["layout_here"] = [*here, value]
+        change.note = "kept for this paragraph"
+    elif "body" in value and settings.get("body"):
+        size = value["body"]["size_pt"]
+        settings["body"] = [size, settings["body"][1]]  # the approved body choice, new size
+        change.note = f"kept: body text {size:g} pt"
+    else:
+        from book_susanne.project import deep_merge
+
+        settings["overrides"] = deep_merge(settings.get("overrides") or {}, value)
+        section, vals = next(iter(value.items()))
+        change.note = f"kept for every {section} paragraph: {vals}"
+    change.carried = True
+    _save_change(book, settings, change)
+    click.echo(f"{change.id}: {change.note} — in the next delivery")
+
+
+@cli.command("drop-layout")
+@click.option("--book", "book_dir", type=click.Path(file_okay=False))
+@click.option("--name")
+@click.argument("change_id")
+def drop_layout(book_dir: str | None, name: str | None, change_id: str) -> None:
+    """Don't keep a hand-made layout change (F13)."""
+    book = _book(book_dir, name)
+    settings, _k, change = _find_change(book, change_id)
+    change.note = f"{manual.DROPPED} by you — the agreed layout stays"
+    _save_change(book, settings, change)
+    click.echo(f"{change.id}: {change.note}")
 
 
 def _manual(book: Book, outputs: list[Path]) -> tuple[list[checker.Result], list[str]]:
@@ -361,8 +436,25 @@ def _summary(out: Path, pages: int | None, results: list[checker.Result]) -> Non
     )
 
 
+DEFAULT_ERROR_LOG = "/srv/bookcraft/state/book-susanne-errors.log"
+
+
+def log_problem(text: str) -> None:
+    """Best effort: every failed step on the server also lands in one log, so a
+    failure inside the deploy's smoke test is never lost."""
+    try:
+        with Path(os.environ.get("BOOK_SUSANNE_ERROR_LOG", DEFAULT_ERROR_LOG)).open("a") as f:
+            stamp = datetime.now(UTC).isoformat(timespec="seconds")
+            f.write(f"{stamp} {' '.join(sys.argv[1:])}\n  {text.strip()}\n")
+    except OSError:
+        pass
+
+
 def _failed_round(out: Path, exc: Exception) -> click.ClickException:
     (out / "FAILED.txt").write_text(f"{type(exc).__name__}: {exc}\n")
+    import traceback
+
+    log_problem("".join(traceback.format_exception(exc))[-3000:])
     for f in out.glob("report.*"):
         f.unlink()
     return click.ClickException(f"{out.name} failed: {exc}")
@@ -753,4 +845,11 @@ def answer(book_dir: str | None, name: str | None, line: str, kind: str) -> None
 
 
 def main() -> None:  # pragma: no cover
-    sys.exit(cli())
+    try:
+        cli(standalone_mode=False)
+    except click.ClickException as exc:
+        log_problem(exc.format_message())
+        exc.show()
+        sys.exit(exc.exit_code)
+    except click.Abort:
+        sys.exit(1)

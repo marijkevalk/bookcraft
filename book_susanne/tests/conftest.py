@@ -223,6 +223,12 @@ def make_manuscript(path: Path) -> Path:
     return path
 
 
+@pytest.fixture(autouse=True)
+def _error_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests never write into the server's error log."""
+    monkeypatch.setenv("BOOK_SUSANNE_ERROR_LOG", str(tmp_path / "errors.log"))
+
+
 @pytest.fixture
 def manuscript(tmp_path: Path) -> Path:
     return make_manuscript(tmp_path / "testbuch.docx")

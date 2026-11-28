@@ -90,3 +90,73 @@ def test_a_file_from_another_book_is_refused(manuscript: Path, tmp_path: Path) -
     doc.save(str(other))
     res = CliRunner().invoke(cli, ["upload", "--book", str(book), str(other)])
     assert res.exit_code != 0 and "other-book" in res.output
+
+
+def test_layout_changes_become_answers_and_settings(manuscript: Path, tmp_path: Path) -> None:
+    import yaml
+
+    book = _delivered(manuscript, tmp_path)
+    delivered = book / "rounds" / "round-002" / "Paperback_Formatted.docx"
+    doc = Document(str(delivered))
+    ps = doc.paragraphs
+    italic = next(p for p in ps if p.text.startswith("Ein Satz mit kursivem"))
+    italic.style = doc.styles["Heading 2"]  # made a heading in Word
+    arrow = next(p for p in ps if p.text.startswith("Pfeil"))
+    for r in arrow.runs:
+        r.font.size = Pt(14)
+    caption = next(p for p in ps if p.text.startswith("Abbildung 1.1"))
+    for r in caption.runs:
+        r.font.size = Pt(10)
+    edited = tmp_path / "edited.docx"
+    doc.save(str(edited))
+    run = CliRunner()
+    res = run.invoke(cli, ["upload", "--book", str(book), str(edited)])
+    assert res.exit_code == 0, res.output
+    assert "now a subchapter" in res.output and "keep-layout" in res.output
+    settings = yaml.safe_load((book / "settings.yml").read_text())
+    assert settings["answers"]["headings"]["Ein Satz mit kursivem Wort und m2."] == "subchapter"
+    ids = {c["what"].split("”")[0][1:]: c["id"] for c in settings["manual_changes"][-1]["changes"]}
+    arrow_id = next(v for k, v in ids.items() if k.startswith("Pfeil"))
+    caption_id = next(v for k, v in ids.items() if k.startswith("Abbildung 1.1"))
+
+    res = run.invoke(cli, ["keep-layout", "--book", str(book), arrow_id, "here"])
+    assert res.exit_code == 0 and "kept for this paragraph" in res.output
+    res = run.invoke(cli, ["keep-layout", "--book", str(book), caption_id, "kind"])
+    assert res.exit_code == 0 and "caption" in res.output, res.output
+    settings = yaml.safe_load((book / "settings.yml").read_text())
+    assert settings["overrides"]["caption"]["size_pt"] == 10.0
+    assert run.invoke(cli, ["drop-layout", "--book", str(book), arrow_id]).exit_code != 0  # decided
+
+    res = run.invoke(cli, ["format", "--book", str(book), "--no-pdf"])
+    assert res.exit_code == 0, res.output
+    rnd = book / "rounds" / "round-003"
+    out = Document(str(rnd / "Paperback_Formatted.docx"))
+    arrow_out = next(p for p in out.paragraphs if p.text.startswith("Pfeil"))
+    assert all(r.font.size == Pt(14) for r in arrow_out.runs if r.text.strip())
+    heading = next(
+        p
+        for p in out.paragraphs
+        if p.text.startswith("Ein Satz mit kursivem") and not p.style.name.startswith("toc")
+    )
+    assert heading.style.name == "Heading 2"
+    assert out.styles["Caption"].font.size == Pt(10)
+    checks = {c["id"]: c for c in json.loads((rnd / "checks.json").read_text())["Paperback"]}
+    assert checks["11.7"]["status"] == "passed"  # the kept size is not leftover formatting
+    assert checks["16.5"]["status"] == "passed", checks["16.5"]
+
+
+def test_a_dropped_layout_change_is_not_open(manuscript: Path, tmp_path: Path) -> None:
+    book = _delivered(manuscript, tmp_path)
+    delivered = book / "rounds" / "round-002" / "Paperback_Formatted.docx"
+    doc = Document(str(delivered))
+    arrow = next(p for p in doc.paragraphs if p.text.startswith("Pfeil"))
+    arrow.alignment = 1  # centred by hand
+    edited = tmp_path / "edited.docx"
+    doc.save(str(edited))
+    run = CliRunner()
+    assert run.invoke(cli, ["upload", "--book", str(book), str(edited)]).exit_code == 0
+    assert run.invoke(cli, ["drop-layout", "--book", str(book), "L1"]).exit_code == 0
+    res = run.invoke(cli, ["format", "--book", str(book), "--no-pdf"])
+    assert res.exit_code == 0, res.output
+    checks = json.loads((book / "rounds" / "round-003" / "checks.json").read_text())
+    assert {c["id"]: c for c in checks["Paperback"]}["16.5"]["status"] == "passed"

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import difflib
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +38,7 @@ class Change:
     new: str  # the paragraph as uploaded
     carried: bool = False
     note: str = ""
+    props: dict[str, list[Any]] = field(default_factory=dict)  # layout: name → [old, new]
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -61,6 +62,7 @@ def _paragraphs(path: Path) -> list[docxread.Para]:
 
 
 def _look(p: docxread.Para) -> dict[str, Any]:
+    """What a paragraph looks like, as far as a hand edit can change it."""
     return {
         "style": p.style,
         "size": round(p.size, 1),
@@ -103,18 +105,22 @@ def find_changes(delivered: Path, uploaded: Path) -> list[Change]:
             section = _short(p.text, 50)
         return section or "front matter"
 
-    def add(kind: str, w: str, what: str, old: str, new: str) -> None:
+    def add(
+        kind: str, w: str, what: str, old: str, new: str, props: dict[str, list[Any]] | None = None
+    ) -> None:
         n = sum(1 for c in changes if c.kind == kind) + 1
-        changes.append(Change(f"{kind[0].upper()}{n}", kind, w, what, old, new))
+        changes.append(Change(f"{kind[0].upper()}{n}", kind, w, what, old, new, props=props or {}))
 
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ta, tb, autojunk=False).get_opcodes():
         if op == "equal":
             for x, y in zip(a[i1:i2], b[j1:j2], strict=True):
                 w = where(x)
                 la, lb = _look(x), _look(y)
-                diff = [f"{k} {la[k]!s} → {lb[k]!s}" for k in la if la[k] != lb[k]]
-                if diff:
-                    add("layout", w, f"“{_short(x.text)}”: " + ", ".join(diff), x.text, y.text)
+                props = {k: [la[k], lb[k]] for k in la if la[k] != lb[k]}
+                if props:
+                    diff = ", ".join(f"{k} {o!s} → {n!s}" for k, (o, n) in props.items())
+                    props["_style"] = [la["style"], lb["style"]]  # context, not a change
+                    add("layout", w, f"“{_short(x.text)}”: {diff}", x.text, y.text, props)
             continue
         # inside a changed block, pair paragraphs by how alike they are — never
         # by position (a paragraph added before an edited one is not its edit)
@@ -217,7 +223,7 @@ def carry(changes: list[Change], manuscript: Path, out: Path) -> int:
     done = 0
     for c in changes:
         if c.kind != "text":
-            c.note = "layout changes are listed, not carried over yet — make them a setting"
+            _layout_change(c)
             continue
         if not c.old:
             c.note = "a new paragraph: add it to the manuscript where it belongs"
@@ -249,11 +255,77 @@ def carry(changes: list[Change], manuscript: Path, out: Path) -> int:
     return done
 
 
+# --- layout changes: a heading answer, or a setting the user picks --------------
+
+DROPPED = "dropped"
+HEADING_KIND = {"heading 1": "chapter", "heading 2": "subchapter", "heading 3": "subheading"}
+SETTABLE = ("size", "alignment")  # bold, italic: emphasis is content; the font is the spec's
+STYLE_ROLE = {  # paragraph style → the layout section its size belongs to
+    "normal": ("body", "size_pt"),
+    "heading 1": ("chapter", "size_pt"),
+    "heading 2": ("subchapter", "size_pt"),
+    "heading 3": ("subheading", "size_pt"),
+    "caption": ("caption", "size_pt"),
+    "bs source": ("caption", "source_size_pt"),
+    "bs table text": ("table", "size_pt"),
+    "bs sources": ("sources", "size_pt"),
+}
+
+
+def heading_answer(c: Change) -> str | None:
+    """A paragraph made a heading in Word (or made text again): the answer the
+    heading detection takes from now on."""
+    style = c.props.get("style")
+    if not style:
+        return None
+    old, new = (str(v).lower() for v in style)
+    if new in HEADING_KIND:
+        return HEADING_KIND[new]
+    if old in HEADING_KIND and new in ("normal", "standard"):
+        return "text"
+    return None
+
+
+def _layout_change(c: Change) -> None:
+    answer = heading_answer(c)
+    if answer:
+        c.carried = True
+        c.note = f"now {'normal text' if answer == 'text' else 'a ' + answer}"
+        return
+    if any(k in c.props for k in SETTABLE):
+        c.note = (
+            f"keep it: book-susanne keep-layout {c.id} here (only this paragraph) or "
+            f"{c.id} kind (every paragraph of this kind) — or drop-layout {c.id}"
+        )
+        return
+    c.note = "bold, italic and the font are not changed by hand — make it in the manuscript"
+
+
+def setting_for(c: Change, scope: str) -> tuple[str, Any]:
+    """('here', {text, size, alignment}) or ('kind', overrides) for a kept change."""
+    keep = {k: c.props[k][1] for k in SETTABLE if k in c.props}
+    if scope == "here":
+        return "here", {"text": norm(c.old), **keep}
+    role = STYLE_ROLE.get(str(c.props.get("_style", [""])[0]).lower())
+    if role is None or "size" not in keep:
+        raise ValueError(
+            "only a size can be set for every paragraph of a kind (and only for body text, "
+            "headings, captions, sources and tables) — keep it here instead"
+        )
+    section, key = role
+    return "kind", {section: {key: float(keep["size"])}}
+
+
 def summary(changes: list[Change]) -> list[str]:
     """Plain words for the report and the command line."""
     out = []
     for c in changes:
-        state = "carried over" if c.carried else f"needs you — {c.note}"
+        if c.carried:
+            state = "carried over" + (f" — {c.note}" if c.note else "")
+        elif c.note.startswith(DROPPED):
+            state = c.note
+        else:
+            state = f"needs you — {c.note}"
         out.append(f"{c.id} ({c.where}): {c.what} — {state}")
     return out
 
@@ -277,7 +349,7 @@ def checks(book_root: Path, entries: list[dict[str, Any]], outputs: list[Path]) 
     tagged = [e for e in entries if e.get("from")]
     changes = [Change(**c) for e in tagged for c in e["changes"]]
     carried = [c for c in changes if c.carried and c.kind == "text" and c.new]
-    open_ = [c for c in changes if not c.carried]
+    open_ = [c for c in changes if not c.carried and not c.note.startswith(DROPPED)]
     missing = []
     for out in outputs:
         texts = " ".join(norm(p.text) for p in docxread.read(out).all_paragraphs())

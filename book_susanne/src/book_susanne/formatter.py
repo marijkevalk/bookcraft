@@ -9,6 +9,7 @@ heading number becoming a tab for the hanging indent).
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import re
 from collections import Counter
@@ -646,6 +647,9 @@ def _para_text(p: Any) -> str:
                 out.append("\t")
             elif tag == "noBreakHyphen":
                 out.append("\u2011")
+            elif tag == "sym":  # as the reader shows it (a Wingdings arrow → its code)
+                with contextlib.suppress(ValueError):
+                    out.append(chr(int(c.get(qn("w:char")) or "", 16)))
     return "".join(out)
 
 
@@ -1115,6 +1119,32 @@ def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) 
 R_EMBED = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed"
 
 
+def _manual_layout(doc: Any, items: list[dict[str, Any]]) -> int:
+    """F13: a size or alignment the user set by hand on one paragraph and chose
+    to keep "only here" (0.13). Matched by the paragraph's text."""
+    if not items:
+        return 0
+    wanted = {str(i["text"]): i for i in items}
+    done = 0
+    for p in doc.element.body.iter(qn("w:p")):
+        item = wanted.get(norm(_para_text(p)))
+        if item is None:
+            continue
+        if item.get("size"):
+            half = str(round(float(item["size"]) * 2))
+            for r in p.iter(qn("w:r")):
+                rp = ooxml.rpr(r)
+                ooxml.child(rp, "w:sz", ooxml.RPR_ORDER, val=half)
+                ooxml.child(rp, "w:szCs", ooxml.RPR_ORDER, val=half)
+        if "alignment" in item:
+            pp = ooxml.ppr(p)
+            ooxml.remove_children(pp, "w:jc")
+            if item["alignment"]:
+                ooxml.child(pp, "w:jc", ooxml.PPR_ORDER, val=str(item["alignment"]))
+        done += 1
+    return done
+
+
 def _swap_images(doc: Any, swaps: dict[str, Path]) -> dict[str, str]:
     """F7: images the client delivered go in at the same place and width; the
     height follows the new file's shape. Returns original → new sha256."""
@@ -1517,6 +1547,7 @@ def format_book(
                         for e in rp.findall(qn(f"w:{tag}")):
                             rp.remove(e)
 
+    result.changes["0.13"] = _manual_layout(doc, layout.get("manual_layout") or [])
     result.swapped = _swap_images(doc, swaps or {})
     result.changes["0.10"] = len(result.swapped)
     result.styled |= _tables(doc, roles, layout, mode)

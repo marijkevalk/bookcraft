@@ -1427,12 +1427,14 @@ def check_print_layout(output: Path, ctx: Context) -> list[Result]:
             f"no keep-with-next: {keep}" if keep else "headings keep with the next text",
         )
     )
+    kept = {str(i["text"]) for i in ctx.layout.get("manual_layout") or []}  # F13 "only here"
     manual = sum(
         1
         for p in d.paragraphs
         if p.direct_size
         and not p.style.lower().startswith(("caption", "bs source", "bs gen", "title"))
         and p.size not in (20.0, 16.0)
+        and norm(p.text) not in kept
     )
     res.append(
         Result(

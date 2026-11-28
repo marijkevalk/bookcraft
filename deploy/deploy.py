@@ -56,7 +56,12 @@ def log(msg: str) -> None:
 
 
 def run(cmd: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, check=True, text=True, capture_output=True, cwd=cwd)
+    """Run a command; on failure the error carries the end of its output."""
+    res = subprocess.run(cmd, check=False, text=True, capture_output=True, cwd=cwd)
+    if res.returncode != 0:
+        tail = (res.stderr or res.stdout or "").strip()[-1500:]
+        raise RuntimeError(f"{' '.join(cmd[:8])} exited {res.returncode}: {tail}")
+    return res
 
 
 # --- pure decisions (unit-tested) -------------------------------------------
@@ -374,7 +379,11 @@ def report(title: str, body: str) -> None:
     for module in ("home.inbox", "opsboard.inbox"):
         try:
             subprocess.run(
-                [str(OPUS / ".venv/bin/python"), "-m", module, title, "--body", "-"],
+                [
+                    str(OPUS / ".venv/bin/python"),
+                    *("-m", module, title, "--body", "-"),
+                    *("--source", "bookcraft deploy", "--link", ""),
+                ],
                 input=body,
                 text=True,
                 cwd=OPUS,
@@ -420,6 +429,7 @@ def cycle(root: Path = ROOT) -> int:
             smoke_web(release)
         except Exception as exc:
             write_state({**state, "failed": sha}, root)
+            log(f"{sha[:7]}: smoke test failed: {str(exc)[-2000:]}")
             report(
                 f"bookcraft deploy stopped: {sha[:7]} failed its smoke test",
                 f"The new version `{sha[:7]}` of bookcraft did not pass its smoke "

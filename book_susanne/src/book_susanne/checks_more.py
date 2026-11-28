@@ -453,8 +453,10 @@ def check_other_styles(output: Path, layout: dict[str, Any]) -> list[Result]:
 
 def check_reproducible(first: Path, second: Path) -> Result:
     with zipfile.ZipFile(first) as a, zipfile.ZipFile(second) as b:
+        # canonical XML: the same content however it was written out
+        # (an empty <w:t></w:t> comes back as <w:t/> after a save)
         same = all(
-            a.read(n) == b.read(n)
+            _canon(a.read(n)) == _canon(b.read(n))
             for n in ("word/document.xml", "word/styles.xml")
             if n in a.namelist()
         )

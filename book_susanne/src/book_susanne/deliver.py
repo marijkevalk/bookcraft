@@ -320,6 +320,17 @@ def record(
     (out / "TOOL_VERSION.txt").write_text(tool_version() + "\n")
     if not checker.gate_ok(results):
         (out / "NOT_READY.txt").write_text("content checks failed — see the report\n")
+        from book_susanne.cli import log_problem
+
+        log_problem(
+            f"{out}: content checks failed: "
+            + "; ".join(
+                f"{name} {r.id} {r.status}: {r.detail[:200]} {r.items[:2]}"
+                for name, rs in sets
+                for r in rs
+                if r.gate and r.status != checker.PASSED
+            )
+        )
 
 
 def identical_interior(a: Path, b: Path) -> Result:
