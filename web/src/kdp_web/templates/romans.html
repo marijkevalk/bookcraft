@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}KDP romans — KDP formatter{% endblock %}
+{% block main %}
+<h1>KDP romans</h1>
+<form method="post" action="/romans/new" enctype="multipart/form-data" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="manuscript">Manuscript (Word .docx)</label>
+  <input type="file" id="manuscript" name="manuscript" accept=".docx" required>
+  <label for="title">Title</label><input type="text" id="title" name="title" required>
+  <label for="subtitle">Subtitle / genre</label><input type="text" id="subtitle" name="subtitle">
+  <label for="series">Series</label><input type="text" id="series" name="series">
+  <label for="pen_name">Pen name</label><input type="text" id="pen_name" name="pen_name" required>
+  <label for="book_number">Book number in the series</label>
+  <input type="text" id="book_number" name="book_number" value="1">
+  <button>Format</button>
+</form>
+{% if runs %}
+<h2>Earlier runs</h2>
+{% for r in runs %}
+<div class="card">
+  <b>{{ r.title }}</b>
+  <ul class="files">
+    {% for f in r.files %}<li><a href="/romans/{{ r.id }}/{{ f }}">{{ f }}</a></li>{% endfor %}
+  </ul>
+  <form method="post" action="/romans/{{ r.id }}/analyze">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="quiet">AI quality analysis (PDF, takes longer)</button>
+  </form>
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

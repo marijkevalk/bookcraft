@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} — KDP susanne{% endblock %}
+{% block main %}
+<p class="muted"><a href="/susanne">KDP susanne</a> /</p>
+<h1>{{ name }}</h1>
+
+{% macro run(step, label, quiet=False) -%}
+<form method="post" action="/susanne/{{ name }}/run/{{ step }}" style="display:inline">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button{% if quiet %} class="quiet"{% endif %}>{{ label }}</button>
+</form>
+{%- endmacro %}
+
+{% macro approve(delivery, round_name) -%}
+<form method="post" action="/susanne/{{ name }}/approve">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="round_name" value="{{ round_name }}">
+  <label for="by{{ delivery }}">Approved by</label>
+  <input type="text" id="by{{ delivery }}" name="by" placeholder="the client's name" required>
+  {% if delivery == 1 %}
+  <label for="body">Body text — the chosen sample page</label>
+  <select id="body" name="body" required>
+    <option value="">choose…</option>
+    <option value="A">A — 11 pt, 16 pt from line to line</option>
+    <option value="B">B — 10.5 pt, 14 pt from line to line</option>
+    <option value="C">C — 11 pt, 15 pt from line to line</option>
+  </select>
+  {% endif %}
+  <button>Record the approval of {{ round_name }}</button>
+</form>
+{%- endmacro %}
+
+<div class="card next">
+  <h2 style="margin-top:0">Next step</h2>
+  {% if s.next == "analyze" %}
+    <p>Analyse the manuscript.</p>{{ run("analyze", "Analyse") }}
+  {% elif s.next == "questions" %}
+    <p>The tool isn't sure about {{ s.questions|length }} line(s): heading or normal text? Answer
+    below, then run the analysis again.</p>
+  {% elif s.next == "preview" %}
+    <p>Make Delivery 1: the structure preview, three sample pages and the report.</p>
+    {{ run("preview", "Make Delivery 1") }}
+  {% elif s.next == "approve1" %}
+    <p>Send Delivery 1 ({{ s.last[1] }}) to the client. When they approve it and pick a sample page, record it here.</p>
+    {{ approve(1, s.last[1]) }}
+  {% elif s.next == "format" %}
+    <p>Make Delivery 2: paperback, hardcover and e-book (Word files) and the report.</p>
+    {{ run("format", "Make Delivery 2") }}
+  {% elif s.next == "approve2" %}
+    <p>Send Delivery 2 ({{ s.last[2] }}) to the client. When they approve it, record it here.</p>
+    {{ approve(2, s.last[2]) }}
+  {% else %}
+    <p>Make the print-ready PDFs for KDP from the approved files.</p>
+    {{ run("print-pdf", "Make the print PDFs") }}
+  {% endif %}
+</div>
+
+{% if s.questions %}
+<h2>Questions</h2>
+<form method="post" action="/susanne/{{ name }}/answers" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <table>
+  {% for q in s.questions %}
+    <tr><td><b>{{ q.text }}</b><br><span class="muted">{{ q.reason }}</span></td>
+    <td style="width:170px"><select name="q:{{ q.key }}" aria-label="What is this line?">
+      {% for k in kinds %}<option value="{{ k }}"{% if k == q.kind %} selected{% endif %}>{{ k }}</option>{% endfor %}
+    </select></td></tr>
+  {% endfor %}
+  </table>
+  <button>Save the answers</button>
+</form>
+{% endif %}
+
+<h2>Rounds</h2>
+{% if not s.rounds %}<p class="muted">Nothing yet.</p>{% endif %}
+{% for r in s.rounds %}
+<div class="card">
+  <b>{{ r.kind }}</b> <span class="muted">{{ r.name }}</span>
+  {% if r.failed %}<span class="tag bad">failed</span>
+  {% elif r.not_ready %}<span class="tag bad">not ready — content checks failed</span>
+  {% elif r.delivery %}<span class="tag ok">checks passed</span>{% endif %}
+  {% if r.report %}<p><a href="/susanne/{{ name }}/rounds/{{ r.name }}/report.html">Read the report</a></p>{% endif %}
+  <ul class="files">
+    {% for f in r.files if f != "report.html" %}
+    <li><a href="/susanne/{{ name }}/rounds/{{ r.name }}/{{ f }}">{{ f }}</a></li>
+    {% endfor %}
+  </ul>
+</div>
+{% endfor %}
+
+<h2>Other steps</h2>
+<div class="card">
+  {{ run("analyze", "Analyse again", True) }}
+  {% if s.next not in ("analyze", "questions") %}{{ run("preview", "Make Delivery 1 again", True) }}{% endif %}
+  {% if 1 in s.approvals|map(attribute="delivery") %}{{ run("format", "Make Delivery 2 again", True) }}{% endif %}
+</div>
+
+<div class="grid">
+  <form method="post" action="/susanne/{{ name }}/swap-image" enctype="multipart/form-data" class="card">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h2 style="margin-top:0">A better image file</h2>
+    <p class="muted">The client delivered a sharper image: it goes in at the same place and width.</p>
+    <label for="which">Image (caption number like 3.1, or #5 from the report)</label>
+    <input type="text" id="which" name="which" required>
+    <label for="image">Image file (PNG, JPEG, TIFF)</label>
+    <input type="file" id="image" name="image" accept=".png,.jpg,.jpeg,.tif,.tiff" required>
+    <button>Use this image</button>
+  </form>
+  <form method="post" action="/susanne/{{ name }}/upload" enctype="multipart/form-data" class="card">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h2 style="margin-top:0">Edited by hand</h2>
+    <p class="muted">Changed a delivered file in Word? Upload it: every change is listed, and text
+    changes go into all three files next time.</p>
+    <label for="edited">The edited file (.docx)</label>
+    <input type="file" id="edited" name="edited" accept=".docx" required>
+    <button>Upload</button>
+  </form>
+</div>
+
+{% if s.manual %}
+<h2>Hand edits</h2>
+<div class="card"><ul class="files">
+  {% for e in s.manual %}<li>{{ e.upload }} — {{ e.changes|length }} change(s){% if e.version %}, now in {{ e.version }}{% endif %}</li>{% endfor %}
+</ul></div>
+{% endif %}
+{% endblock %}

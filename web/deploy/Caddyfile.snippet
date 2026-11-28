@@ -1,0 +1,11 @@
+# KDP formatter — the bookcraft web page with its own login (kdp-formatter.marijkevalk.nl).
+# Caddy gets the HTTPS certificate by itself once the DNS record points here.
+kdp-formatter.marijkevalk.nl {
+	import strip_opus_cookies
+	request_body {
+		max_size 70MB
+	}
+	reverse_proxy 127.0.0.1:8095 {
+		header_up X-Real-IP {remote_host}
+	}
+}

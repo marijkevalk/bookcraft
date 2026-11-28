@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ job.title }} — KDP formatter{% endblock %}
+{% block head %}{% if job.status in ("queued", "running") %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block main %}
+<h1>{{ job.title }}</h1>
+<div class="card">
+  {% if job.status == "queued" %}<span class="tag">waiting for another step to finish</span>
+  {% elif job.status == "running" %}<span class="tag warn">running — this page refreshes by itself</span>
+  {% elif job.status == "done" %}<span class="tag ok">done</span>
+  {% else %}<span class="tag bad">failed</span>{% endif %}
+  {% if job.status in ("done", "failed") %}<p><a href="{{ job.link }}">Back to the book</a></p>{% endif %}
+</div>
+{% if job.log %}<pre>{{ job.log }}</pre>{% endif %}
+{% endblock %}

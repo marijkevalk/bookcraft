@@ -1,0 +1,222 @@
+"""The web page (F12): login, upload safety, the KDP susanne flow and the
+downloads. The tools themselves are replaced by stand-ins: the page is front
+end only and must hold no formatting logic."""
+
+from __future__ import annotations
+
+import io
+import json
+import re
+import zipfile
+from pathlib import Path
+from urllib.parse import unquote
+
+import pytest
+from fastapi.testclient import TestClient
+
+from kdp_web import auth as authmod
+from kdp_web.app import create_app
+from kdp_web.config import Config
+from kdp_web.jobs import Jobs, Step
+from kdp_web.uploads import book_name, check_docx, check_image
+
+PASSWORD = "a long test password"
+
+
+def _docx(extra: dict[str, bytes] | None = None, types: str = "") -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("[Content_Types].xml", f"<Types>{types}</Types>")
+        z.writestr("word/document.xml", "<w:document/>")
+        for k, v in (extra or {}).items():
+            z.writestr(k, v)
+    return buf.getvalue()
+
+
+@pytest.fixture
+def cfg(tmp_path: Path) -> Config:
+    c = Config(
+        state=tmp_path / "state",
+        current=tmp_path / "current",
+        books=tmp_path / "books",
+        romans_runs=tmp_path / "romans",
+        romans_template=tmp_path / "template.docx",
+        jobs_lock=tmp_path / "jobs.lock",
+        secure_cookies=False,
+    )
+    authmod.set_password(c.state, PASSWORD)
+    return c
+
+
+@pytest.fixture
+def client(cfg: Config) -> TestClient:
+    return TestClient(create_app(cfg, start_worker=False))
+
+
+def _login(client: TestClient) -> str:
+    res = client.post("/login", data={"password": PASSWORD}, follow_redirects=False)
+    assert res.status_code == 303 and res.headers["location"] == "/"
+    page = client.get("/susanne").text
+    m = re.search(r'name="csrf" value="([0-9a-f]+)"', page)
+    assert m
+    return m.group(1)
+
+
+def test_password_is_stored_hashed(cfg: Config) -> None:
+    stored = (cfg.state / "password").read_text()
+    assert PASSWORD not in stored and stored.startswith("scrypt$")
+    assert authmod.verify_password(PASSWORD, stored)
+    assert not authmod.verify_password("wrong", stored)
+    assert (cfg.state / "password").stat().st_mode & 0o777 == 0o600
+
+
+def test_pages_need_login(client: TestClient) -> None:
+    for url in ("/", "/susanne", "/romans", "/susanne/x", "/jobs/abc"):
+        res = client.get(url, follow_redirects=False)
+        assert res.status_code == 303 and res.headers["location"] == "/login", url
+
+
+def test_wrong_passwords_are_limited(client: TestClient) -> None:
+    for _ in range(5):
+        client.post("/login", data={"password": "nope"})
+    res = client.post("/login", data={"password": PASSWORD}, follow_redirects=False)
+    assert "Too many attempts" in unquote(res.headers["location"])
+
+
+def test_forms_need_the_csrf_token(client: TestClient) -> None:
+    _login(client)
+    res = client.post("/susanne/new", data={"name": "x", "csrf": "forged"})
+    assert res.status_code == 403
+
+
+def test_upload_checks() -> None:
+    assert check_docx("a.docx", _docx(), 10) is None
+    assert "only Word" in (check_docx("a.doc", _docx(), 10) or "")
+    assert "macros" in (check_docx("a.docx", _docx({"word/vbaProject.bin": b"x"}), 10) or "")
+    assert "not a Word" in (check_docx("a.docx", b"PK not a zip", 10) or "")
+    assert "larger" in (check_docx("a.docx", _docx() + b"0" * 2_000_000, 1) or "")
+    assert check_image("a.png", b"\x89PNG....", 5) is None
+    assert check_image("a.png", b"<svg>", 5)
+    assert book_name("PE Buch!") == "pe-buch" and book_name("../..") is None
+
+
+def test_new_book_starts_init_and_analysis(client: TestClient, cfg: Config) -> None:
+    csrf = _login(client)
+    res = client.post(
+        "/susanne/new",
+        data={"name": "Test Buch", "csrf": csrf},
+        files={"manuscript": ("Manuskript.docx", _docx(), "application/octet-stream")},
+        follow_redirects=False,
+    )
+    assert res.status_code == 303 and res.headers["location"].startswith("/jobs/")
+    job = client.app.state.jobs.get(res.headers["location"].rsplit("/", 1)[1])  # type: ignore[attr-defined]
+    argv = [s["argv"] for s in job["steps"]]
+    assert argv[0][-4:-1] == ["init", argv[0][-3], "--name"] or "init" in argv[0]
+    assert argv[0][-2:] == ["--name", "test-buch"] and "analyze" in argv[1]
+    assert all(s["cwd"].endswith("book_susanne") for s in job["steps"])
+
+
+def _fake_book(cfg: Config) -> Path:
+    d = cfg.books / "pe-buch"
+    (d / "rounds" / "round-001").mkdir(parents=True)
+    (d / "settings.yml").write_text("answers:\n  headings: {}\n")
+    analysis = {
+        "structure": {
+            "uncertain": [
+                {
+                    "key": "Wichtig ist dies",
+                    "text": "Wichtig ist dies",
+                    "kind": "subheading",
+                    "reason": "bold at body size",
+                }
+            ]
+        },
+        "images": [],
+    }
+    (d / "rounds" / "round-001" / "analysis.json").write_text(json.dumps(analysis))
+    (d / "rounds" / "round-001" / "report.html").write_text("<p>report</p>")
+    (d / "rounds" / "round-001" / "report.pdf").write_bytes(b"%PDF-1.7")
+    return d
+
+
+def test_book_page_asks_the_questions(client: TestClient, cfg: Config) -> None:
+    _fake_book(cfg)
+    _login(client)
+    page = client.get("/susanne/pe-buch").text
+    assert "Wichtig ist dies" in page and "isn't sure about 1 line" in page
+    assert 'name="q:Wichtig ist dies"' in page
+
+
+def test_steps_run_the_tool(client: TestClient, cfg: Config) -> None:
+    _fake_book(cfg)
+    csrf = _login(client)
+    res = client.post("/susanne/pe-buch/run/preview", data={"csrf": csrf}, follow_redirects=False)
+    job = client.app.state.jobs.get(res.headers["location"].rsplit("/", 1)[1])  # type: ignore[attr-defined]
+    assert job["steps"][0]["argv"][-3:] == ["preview", "--name", "pe-buch"]
+    res = client.post("/susanne/pe-buch/run/rm", data={"csrf": csrf}, follow_redirects=False)
+    assert "No such" in unquote(res.headers["location"])
+
+
+def test_downloads_are_confined(client: TestClient, cfg: Config) -> None:
+    d = _fake_book(cfg)
+    (d / "settings.yml").write_text("answers: {}\n")
+    _login(client)
+    ok = client.get("/susanne/pe-buch/rounds/round-001/report.html")
+    assert ok.status_code == 200 and "default-src 'none'" in ok.headers["content-security-policy"]
+    assert client.get("/susanne/pe-buch/rounds/round-001/report.pdf").status_code == 200
+    for bad in (
+        "/susanne/pe-buch/rounds/round-001/..%2Fsettings.yml",
+        "/susanne/pe-buch/rounds/round-001/analysis.json.exe",
+        "/susanne/pe-buch/rounds/..%2F..%2Fx/report.pdf",
+        "/susanne/..%2Fbooks/rounds/round-001/report.pdf",
+    ):
+        assert client.get(bad).status_code == 404, bad
+
+
+def test_jobs_run_in_order_and_record_failure(tmp_path: Path) -> None:
+    jobs = Jobs(tmp_path / "jobs", tmp_path / "jobs.lock", start=False)
+    ok = jobs.submit("ok", "/", [Step(["python3", "-c", "print('hello')"], str(tmp_path))])
+    bad = jobs.submit(
+        "bad",
+        "/",
+        [
+            Step(["python3", "-c", "import sys; sys.exit(3)"], str(tmp_path)),
+            Step(["python3", "-c", "print('never')"], str(tmp_path)),
+        ],
+    )
+    jobs.run(ok)
+    jobs.run(bad)
+    assert jobs.get(ok)["status"] == "done" and "hello" in str(jobs.get(ok)["log"])  # type: ignore[index]
+    assert jobs.get(bad)["status"] == "failed" and "never" not in str(jobs.get(bad)["log"])  # type: ignore[index]
+    # a restart marks what was running as interrupted
+    queued = jobs.submit("q", "/", [Step(["true"], str(tmp_path))])
+    again = Jobs(tmp_path / "jobs", tmp_path / "jobs.lock", start=False)
+    assert again.get(queued)["status"] == "failed"  # type: ignore[index]
+
+
+def test_romans_run_writes_metadata(client: TestClient, cfg: Config) -> None:
+    csrf = _login(client)
+    res = client.post(
+        "/romans/new",
+        data={
+            "title": "Liebe",
+            "subtitle": "Roman",
+            "series": "",
+            "pen_name": "A. B.",
+            "book_number": "1",
+            "csrf": csrf,
+        },
+        files={"manuscript": ("liebe.docx", _docx(), "application/octet-stream")},
+        follow_redirects=False,
+    )
+    assert res.status_code == 303
+    (run,) = list(cfg.romans_runs.iterdir())
+    meta = (run / "metadata.txt").read_text()
+    assert "Title: Liebe\n" in meta and "Pen name: A. B.\n" in meta
+    bad = client.post(
+        "/romans/new",
+        data={"title": "x\nTitle: evil", "pen_name": "p", "csrf": csrf},
+        files={"manuscript": ("a.docx", _docx(), "application/octet-stream")},
+        follow_redirects=False,
+    )
+    assert "one line" in unquote(bad.headers["location"])

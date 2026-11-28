@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}KDP susanne — KDP formatter{% endblock %}
+{% block main %}
+<h1>KDP susanne</h1>
+<p class="muted">Non-fiction books, one step at a time. Only formatting — the text is never changed.</p>
+{% if books %}
+<h2>Books</h2>
+<div class="card"><ul class="files">
+  {% for b in books %}<li><a href="/susanne/{{ b }}">{{ b }}</a></li>{% endfor %}
+</ul></div>
+{% endif %}
+<h2>A new book</h2>
+<form method="post" action="/susanne/new" enctype="multipart/form-data" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="name">Short name for the book</label>
+  <input type="text" id="name" name="name" placeholder="e.g. pe-buch" required>
+  <label for="manuscript">Manuscript (Word .docx)</label>
+  <input type="file" id="manuscript" name="manuscript" accept=".docx" required>
+  <p class="muted">The tool keeps the original untouched and analyses it first (takes about a minute).</p>
+  <button>Upload and analyse</button>
+</form>
+{% endblock %}

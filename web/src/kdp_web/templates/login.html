@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Log in — KDP formatter{% endblock %}
+{% block main %}
+<h1>Log in</h1>
+{% if not configured %}
+<p class="card">No password has been set yet. On the server: <code>kdp-web set-password</code>.</p>
+{% else %}
+<form method="post" action="/login" class="card">
+  <label for="password">Password</label>
+  <input type="password" id="password" name="password" autocomplete="current-password" required autofocus>
+  <button>Log in</button>
+</form>
+{% endif %}
+{% endblock %}

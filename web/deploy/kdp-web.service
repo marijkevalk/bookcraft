@@ -1,0 +1,29 @@
+# The KDP formatter web page (bookcraft web/, PRD F12).
+# Install: see web/SETUP.md. The deploy restarts it after every switch.
+[Unit]
+Description=KDP formatter web page (bookcraft web/)
+After=network.target
+
+[Service]
+User=kdpweb
+Group=kdpweb
+SupplementaryGroups=bookcraft
+WorkingDirectory=/srv/bookcraft/current/web
+Environment=HOME=/srv/bookcraft/web-home
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=KDP_WEB_STATE=/srv/bookcraft/state/web
+Environment=BOOK_SUSANNE_BOOKS=/srv/bookcraft/books
+Environment=BOOK_SUSANNE_LO_PROFILE=/srv/bookcraft/web-home/lo-profile
+Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+Environment=UV_CACHE_DIR=/srv/bookcraft/web-home/.cache/uv
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/srv/bookcraft/current/web/.venv/bin/kdp-web serve --port 8095
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/srv/bookcraft/books /srv/bookcraft/state/web /srv/bookcraft/romans-runs /srv/bookcraft/web-home /srv/bookcraft/state/jobs.lock
+
+[Install]
+WantedBy=multi-user.target

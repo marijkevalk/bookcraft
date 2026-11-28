@@ -43,6 +43,9 @@ ROOT = Path(os.environ.get("BOOKCRAFT_ROOT", "/srv/bookcraft"))
 WRAPPER = Path("/srv/book-formatter/format-book.sh")
 OPUS = Path("/root/opus")
 APPS = ("romans", "book_susanne", "web")
+WEB_SERVICE = "kdp-web.service"
+# Chromium for the report PDFs lives where the web page's own user can read it.
+os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/ms-playwright")
 KEEP = 5
 JOB_WAIT_SEC = 600
 SMOKE_TIMEOUT_SEC = 900
@@ -95,12 +98,17 @@ def current_release(root: Path = ROOT) -> str | None:
 
 
 def switch(root: Path, sha: str) -> None:
-    """Point root/current at releases/<sha> atomically."""
+    """Point root/current at releases/<sha> atomically; the web page (if it is
+    installed and running) restarts on the new release."""
     tmp = root / "current.new"
     if tmp.is_symlink() or tmp.exists():
         tmp.unlink()
     tmp.symlink_to(Path("releases") / sha)
     os.replace(tmp, root / "current")
+    if root == ROOT and shutil.which("systemctl"):
+        subprocess.run(
+            ["systemctl", "try-restart", WEB_SERVICE], check=False, capture_output=True
+        )
 
 
 def releases_oldest_first(root: Path = ROOT) -> list[str]:
@@ -192,6 +200,10 @@ def build(root: Path, sha: str) -> Path:
     for app in APPS:
         if (final / app / "pyproject.toml").exists():
             run(["uv", "sync", "--frozen", "--no-progress", "-q"], cwd=final / app)
+        if (final / app / ".venv" / "bin" / "playwright").exists():
+            # report PDFs: Chromium in a shared place the web page's user can read
+            browser = ["playwright", "install", "chromium"]
+            run(["uv", "run", "--no-sync", "--no-progress", *browser], cwd=final / app)
     (final / ".deploy-ok").write_text(f"{sha}\n{datetime.now().isoformat()}\n")
     return final
 
@@ -328,6 +340,22 @@ def smoke_book_susanne(release: Path) -> None:
         shutil.rmtree(work, ignore_errors=True)
 
 
+def smoke_web(release: Path) -> None:
+    """The web page starts: its app builds and answers the login page."""
+    app = release / "web"
+    if not (app / "pyproject.toml").exists():
+        return
+    code = (
+        "import tempfile, pathlib; from fastapi.testclient import TestClient; "
+        "from kdp_web.app import create_app; from kdp_web.config import Config; "
+        "t = pathlib.Path(tempfile.mkdtemp()); "
+        "c = Config(t, t, t / 'b', t / 'r', t / 'x.docx', t / 'l'); "
+        "r = TestClient(create_app(c, start_worker=False)).get('/login'); "
+        "assert r.status_code == 200, r.status_code"
+    )
+    run(["uv", "run", "--no-sync", "--no-progress", "python", "-c", code], cwd=app)
+
+
 def post_check(release: Path) -> None:
     if os.environ.get("DEPLOY_FAIL_POST"):
         raise RuntimeError("post-switch check forced to fail (DEPLOY_FAIL_POST)")
@@ -389,6 +417,7 @@ def cycle(root: Path = ROOT) -> int:
             release = build(root, sha)
             smoke(release)
             smoke_book_susanne(release)
+            smoke_web(release)
         except Exception as exc:
             write_state({**state, "failed": sha}, root)
             report(

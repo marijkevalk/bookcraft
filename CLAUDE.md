@@ -8,6 +8,9 @@
 - `book_susanne/` — non-fiction book layout (paperback, hardcover, Kindle e-book DOCX).
   Client specs: `book_susanne/docs/client-specs.md`; requirements: `book_susanne/PRD.md`.
 - `deploy/` — server operations, stdlib only: the automatic deploy (`deploy.py`) and the nightly book backup (`backup.py`).
+- `web/` — the web page (PRD F12, `kdp-formatter.marijkevalk.nl`): front end only, runs each
+  app's own command. Own login (hashed), runs as user `kdpweb` (systemd `kdp-web`, behind
+  Caddy). One-time server setup: `web/SETUP.md`.
 
 Run every `uv` command from inside the app's folder.
 

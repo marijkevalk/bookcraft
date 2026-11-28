@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>What would you like to format?</h1>
+<div class="grid">
+  <a class="card" href="/romans" style="text-decoration:none;color:inherit">
+    <h2 style="margin-top:0">KDP romans</h2>
+    <p class="muted">A novel: upload the manuscript and the book details, get the e-book and
+    paperback files with a word-for-word check. Optional: an AI quality analysis.</p>
+  </a>
+  <a class="card" href="/susanne" style="text-decoration:none;color:inherit">
+    <h2 style="margin-top:0">KDP susanne</h2>
+    <p class="muted">A non-fiction book: step by step, with questions where the tool isn't sure —
+    structure preview, then paperback, hardcover and e-book, then the print PDFs.</p>
+  </a>
+</div>
+{% endblock %}

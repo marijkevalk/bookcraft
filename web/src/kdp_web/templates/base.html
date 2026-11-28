@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{% block title %}KDP formatter{% endblock %}</title>
+<style>
+:root { --ink:#1d2433; --muted:#667085; --line:#e4e7ec; --bg:#f7f8fa; --card:#fff;
+        --accent:#2f5bd3; --ok:#12795b; --warn:#b54708; --bad:#b42318; }
+* { box-sizing: border-box; }
+body { margin:0; font:16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+       color:var(--ink); background:var(--bg); }
+header { background:var(--card); border-bottom:1px solid var(--line); }
+.wrap { max-width:880px; margin:0 auto; padding:16px; }
+header .wrap { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+header a { color:var(--ink); text-decoration:none; font-weight:650; }
+h1 { font-size:1.6rem; margin:.6em 0 .2em; } h2 { font-size:1.15rem; margin:1.4em 0 .5em; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px;
+        padding:16px; margin:12px 0; }
+.next { border-color:var(--accent); box-shadow:0 0 0 2px #2f5bd322; }
+.muted { color:var(--muted); font-size:.92rem; }
+.msg { background:#eef4ff; border:1px solid #c7d7fe; border-radius:8px; padding:10px 12px;
+       white-space:pre-wrap; }
+label { display:block; margin:.6em 0 .2em; font-weight:550; }
+input[type=text], input[type=password], select { width:100%; padding:9px 10px;
+       border:1px solid #d0d5dd; border-radius:8px; font:inherit; }
+input[type=file] { font:inherit; }
+button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 16px;
+         font:inherit; font-weight:600; cursor:pointer; margin-top:10px; }
+button.quiet { background:#fff; color:var(--accent); border:1px solid #c7d7fe; }
+a { color:var(--accent); }
+.grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px; }
+.tag { display:inline-block; font-size:.8rem; font-weight:650; padding:1px 8px;
+       border-radius:99px; background:#f2f4f7; }
+.tag.ok { background:#ecfdf3; color:var(--ok); } .tag.warn { background:#fffaeb; color:var(--warn); }
+.tag.bad { background:#fef3f2; color:var(--bad); }
+ul.files { margin:.4em 0 0; padding-left:1.2em; }
+table { width:100%; border-collapse:collapse; } td, th { text-align:left; padding:6px 4px;
+        border-bottom:1px solid var(--line); vertical-align:top; }
+pre { white-space:pre-wrap; background:#0f172a; color:#e2e8f0; padding:12px; border-radius:8px;
+      font-size:.82rem; max-height:420px; overflow:auto; }
+@media (max-width:560px) { h1 { font-size:1.35rem; } }
+</style>
+{% block head %}{% endblock %}
+</head>
+<body>
+<header><div class="wrap">
+  <a href="/">KDP formatter</a>
+  {% if csrf %}
+  <form method="post" action="/logout"><button class="quiet" style="margin:0">Log out</button></form>
+  {% endif %}
+</div></header>
+<main class="wrap">
+{% if msg %}<p class="msg">{{ msg }}</p>{% endif %}
+{% block main %}{% endblock %}
+<p class="muted" style="margin-top:32px">kdp-web {{ version }}</p>
+</main>
+</body>
+</html>

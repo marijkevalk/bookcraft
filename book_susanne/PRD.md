@@ -280,6 +280,8 @@ folder, `web/`, at the repo root (I6).
 - **Report** — the report is published on the site: readable in the browser, and downloadable. KDP susanne: its PDF report (F9). KDP romans: the verification report, plus a separate button for the AI quality analysis (PDF; takes longer) (I7).
 - **Download** — the formatted manuscript files.
 
+**Built 2026-11-28:** `web/` (FastAPI), tested with stand-ins for the tools: login with its own hashed password (scrypt), five wrong tries per 15 minutes, signed session cookie (HTTPS only, SameSite strict), a CSRF token on every form; upload checks (O5: `.docx` only, no macros, 60 MB; images PNG/JPEG/TIFF); KDP susanne — new book, the questions as a form, one button for the next step (analysis → Delivery 1 → approval with the chosen sample page → Delivery 2 → approval → print PDFs), image swap, hand-edited upload, reports readable in the browser, downloads confined to the book's rounds; KDP romans — manuscript plus book details, the formatted files and verification report, and the AI analysis as its own button. Long steps run one at a time in the background and hold the deploy's job lock. **Not online yet:** DNS, the service user, the service and the Caddy block are one-time server steps (`web/SETUP.md`).
+
 ## Out of scope
 
 - The cover.
