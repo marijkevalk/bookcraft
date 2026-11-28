@@ -40,7 +40,7 @@ This needs Python once. After that, one command starts the app.
 
 ### 3. Start Bookcraft
 ```bash
-uvx --from git+https://github.com/marijkevalk/bookcraft.git book-formatter serve
+uvx --from git+https://github.com/marijkevalk/bookcraft.git#subdirectory=romans book-formatter serve
 ```
 This downloads the app and opens the UI in your browser at
 <http://127.0.0.1:8765>. Paste your Gemini key, upload your manuscript, fill in
@@ -53,7 +53,7 @@ the book details, and click **Format my book**.
 Alternatively, clone the repo and run it in place:
 ```bash
 git clone https://github.com/marijkevalk/bookcraft.git
-cd bookcraft
+cd bookcraft/romans
 uv run book-formatter serve
 ```
 

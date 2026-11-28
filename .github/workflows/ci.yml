@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+defaults:
+  run:
+    working-directory: romans
+
 jobs:
   lint:
     runs-on: ubuntu-latest

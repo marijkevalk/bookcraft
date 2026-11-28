@@ -18,3 +18,7 @@ temp/
 
 # runtime analysis history
 data/
+
+# client manuscripts + deliverables — never committed (public repo)
+book_susanne/manuscript/*
+!book_susanne/manuscript/README.md

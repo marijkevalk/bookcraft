@@ -1,25 +1,16 @@
-# book-formatter
+# bookcraft
 
-> Format manuscript .docx files into a styled template
+> Book production toolkit — one repo, two independent apps.
 
-## Stack
+## Layout
 
-- Python 3.12+, Click CLI
-- Package manager: uv
-- Linter/formatter: ruff
-- Type checker: mypy (strict)
-- Tests: pytest
+- `romans/` — romance formatter + manuscript analysis. Own `CLAUDE.md`, own uv project.
+  Live dependency: `/srv/book-formatter/format-book.sh` hardcodes `PROJECT_DIR=/root/apps/bookcraft/romans` — update it if this folder moves.
+- `book_susanne/` — non-fiction book layout (paperback, hardcover, Kindle e-book DOCX).
+  Client specs: `book_susanne/docs/client-specs.md`; requirements: `book_susanne/PRD.md`.
 
-## Commands
+Run every `uv` command from inside the app's folder.
 
-- `uv run pytest` — run tests
-- `uv run ruff check .` — lint
-- `uv run ruff format .` — format
-- `uv run mypy src/` — type check
-- `uv run book-formatter` — run CLI
+## Rules
 
-## Conventions
-
-- Source code in `src/book_formatter/`
-- Tests in `tests/`
-- CLI uses Click groups and commands
+- This repo is public: never commit manuscripts or client deliverables (`book_susanne/manuscript/` is gitignored).

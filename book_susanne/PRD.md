@@ -1,0 +1,634 @@
+# PRD — book_susanne
+
+> **Version 1.1** (2026-11-28) — formatting only. Living document: update it when scope or decisions change.
+>
+> Sources (both from the client, 2026-11-27):
+> - [docs/client-specs.md](docs/client-specs.md) — his own specs and to-do list (chat);
+> - [docs/brief-formatting-only.md](docs/brief-formatting-only.md) — his corrected brief ("NUR FORMATIERUNG"). AI-written: binding where it is about formatting and integrity, read critically elsewhere.
+>
+> Appendix A: the full check list.
+
+## Overview / problem
+
+Non-fiction manuscripts arrive as one Word file with manual formatting: no
+real heading styles, sizes and bold set by hand, empty paragraphs as spacing,
+plus images, charts (as pictures), tables and footnotes. The client needs each
+book laid out to fixed specs for three KDP outputs — Kindle e-book, paperback
+and hardcover — with an automatic table of contents, numbered figures with a
+list of figures, and a list of tables. Doing that by hand for every book is
+slow and error-prone.
+
+`book_susanne` does the layout with rules, driven by a settings file per book.
+It runs on Marijke's server; people use it through a web page.
+The first book is a German non-fiction manuscript that is still a working
+version; the next book must work without code changes.
+
+## Goals
+
+- **Reusable** — works for any non-fiction manuscript; anything book-specific lives in per-book input, not in the code.
+- **Self-service** — people run it themselves through a web page on Marijke's server (`kdp-formatter.marijkevalk.nl`, with its own password); nothing to install, no help from us needed for a normal book. The web page is built last (F12); until then Marijke runs the tool.
+- **Formatting only** — the tool lays out the book and never checks, judges or reports on the content (brief §2: "UITSLUITEND OPMAAK. GEEN INHOUDELIJKE CONTROLE OF BEWERKING").
+- **No AI** — fully rule-based and deterministic; where something is unclear the tool asks the user. Needs no AI account; the manuscript never leaves the server.
+- **Lossless** — every word, number, image, table and footnote in the output is the same as in the original.
+- **Honest checks** — the tool reports what it checked, what passed, what failed and what it could not check.
+
+## Non-goals
+
+- Editing the content: no rewriting, shortening, adding or removing text.
+- Any content check: no fact-checking, proofreading, spelling or grammar checks. Obvious errors, repetitions and inconsistencies in the *content* are left as they are and not reported (brief §2). Inconsistencies in the *formatting* are reported — that is formatting, not content (F3).
+- New emphasis: no bold or italic added because something seems important (brief §2, §5).
+- New alt text: existing alt text is kept, none is added (brief §7).
+- Inventing missing data (ISBN, copyright, captions).
+- Fiction / romance books — that is `romans/`.
+- Replacing Word: the outputs are normal, editable DOCX files that people keep adjusting in Word.
+
+## Target users
+
+- **The client and whoever prepares his books** — in their browser, through the web page on Marijke's server; not necessarily technical.
+- **Marijke** — maintains the tool and can run it for the client.
+
+## Layout specs (client, 2026-11-27; his answers 2026-11-28)
+
+The default profile. The values live in the book's settings, not in the code.
+The Q numbers point to the client's answers below.
+
+| Item | Value |
+|---|---|
+| Trim size | 15.24 × 22.86 cm (6 × 9 in) |
+| Margins (mirrored) | inside 1.40 cm, outside 1.15 cm, top 1.25 cm, bottom 1.45 cm |
+| Font | Source Sans Pro for every part of the book — headings, captions, footnotes, tables, table of contents, page numbers (Q16). The manuscript already uses it under exactly that name. Equations, symbols and text inside chart images stay as they are |
+| Body text | chosen on the sample pages (Q14). Proposal 10.5 pt, exactly 14 pt line to line, justified, German hyphenation. The manuscript now: 11 pt, 16.0 pt line to line |
+| Paragraph spacing | 8 pt after |
+| Chapters (1, 2 … X) | 18 pt, bold, left-aligned; each starts on a new page, about a quarter page down (Q1, Q2). Unnumbered parts at chapter level (dedication, table of contents, sources, the lists) also start on a new page |
+| Numbered subchapters (1.1 …) | 14 pt, bold; no new page — 18 pt before (more than one blank line, as asked: "mind. Blank"), 8 pt after the whole heading; a two-line heading's second line aligned under the text (Q1, Q3) |
+| Unnumbered subheadings and example titles | 12 pt, bold, 12 pt before, no space before the following text (Q4) |
+| Examples and definitions | as now: bold title only, not numbered (Q5) |
+| Important points | existing bold and italic kept exactly; no new emphasis added (brief §2, §5) |
+| Table of contents | automatic; chapters and numbered subchapters; at the front after the imprint; titled "Inhaltsverzeichnis"; replaces the typed placeholder (Q6, Q7, Q8) |
+| Lists of figures and tables | automatic; at the back; "Abbildungsverzeichnis" and "Tabellenverzeichnis" (Q8) |
+| Figure and table numbering | per chapter (3.1, 3.2 …), as in the manuscript (Q9) |
+| Captions | "Abbildung 3.1:" bold, caption text regular, 9 pt, under the figure; source lines ("Quelle: …") 8 pt (Q10) |
+| Figures | centred, at most the text width, never enlarged (Q11) |
+| Tables | all lines (full grid), bold header row, 9 pt, numbers right-aligned with tabular figures (Q12) |
+| Lists | bullet "•", 0.5 cm indent, 2 pt between items, 8 pt after the list (Q13) |
+| Footnotes | 8.5 pt (Q15) |
+| Sources list (Quellenverzeichnis) | 9 pt, hanging indent (Q15) |
+| Page numbers | bottom, outer corner, Arabic, counted from the title page, shown from chapter 1 on (Q17) |
+| Running heads | none (Q18) |
+| Front matter | title page on a right-hand page, imprint on its back in 9 pt, dedication on its own page; order unchanged (Q19) |
+| Paperback vs hardcover | the same interior, unless KDP needs different hardcover margins (Q20) |
+| Links | default: black, no underline in print; clickable in the e-book. This manuscript's one link is removed (Q22) |
+
+The client welcomes better proposals ("wenn es anders sein sollte weil es
+besser ist gerne Bescheid sagen"). Every deviation we propose is listed in the
+report of Delivery 1 (F9).
+
+## Functional requirements (MVP)
+
+Each step is a separate run; the tool never moves on to the next step by itself
+(brief §1, stop rule). All book files delivered in this version are DOCX —
+also intermediate versions and correction rounds; page previews are for
+internal review only and never delivered (brief §1). The one exception is the
+report, which is a PDF so it reads well (F9).
+
+**F1 — Per-book project.** A book is one folder: the original manuscript
+(never modified — the tool works on copies), a settings file, and numbered
+output rounds (round 1, round 2, …) so earlier outputs are never overwritten.
+The manuscript is still a working version, so a newer version can be dropped
+in and re-run, keeping the settings and the user's answers.
+
+**F2 — Settings, not code.** All layout values (the spec table above, plus book
+language for hyphenation) live in the per-book settings. The table above is the
+default profile; a client with other specs gets another profile.
+
+**F3 — Analyse** (client to-do 1: "aangeven wat we vooraf moeten voorbereiden.
+Nog niets opmaken") → the analysis findings, without formatting anything.
+They go into the report of Delivery 1 (F9):
+- detected structure — title, front matter, chapters, numbered subchapters, unnumbered subheadings, example titles — as an outline the user confirms or corrects, with **how sure the tool is of each heading** (by rule / answered by the user / uncertain — Appendix A, 3.1);
+- inventory: existing styles and manual formatting, word count, images, charts, tables, footnotes, links, other objects (brief §3);
+- what to prepare first: empty paragraphs used as spacing, manual line breaks, wrong language tags, figures or tables without a caption;
+- formatting inconsistencies: elements of the same kind (headings per level, captions, body text, lists, tables, footnotes) that differ in font, size, alignment, spacing, bold or italic — each listed with its location (Appendix A, section 15);
+- the typed table of contents compared with the detected headings: same titles character for character, same order, same numbering — every difference listed (Appendix A, 4.7). This also cross-checks the heading detection;
+- image and chart advice (client to-do 3): resolution at print size (flag below 300 dpi), which file format to deliver each one in, and — for charts made anew — Source Sans Pro inside the chart, so it matches the text (charts are pictures; their text keeps whatever font it was made in);
+- proposed body text settings and any other proposed deviations from the specs;
+- estimated page count per print version, with KDP's minimum inside margin for that page count (needs page rendering — I1).
+
+**F4 — Structure detection.** Headings are recognised from the manual
+formatting (size, bold, numbering patterns) with rules, no AI. Their text is
+never changed — they only get a style. Where a line is unclear, the tool asks
+the user (chapter / subchapter / subheading / normal text) instead of guessing.
+Answers and outline corrections are saved in the book's settings, so a re-run
+asks nothing new.
+
+**F5 — Sample pages.** A DOCX with a few pages — body text, a chart, an image
+and a table — in the agreed layout, before the whole book is formatted. The body
+text is shown in variants side by side so the client can choose (Q14): the
+manuscript now (11 pt / 16 pt), our proposal (10.5 pt / 14 pt), and in between
+(11 pt / 15 pt).
+
+**F6 — Format** → three separate, editable DOCX files: `Paperback_Formatted.docx`,
+`Hardcover_Formatted.docx`, `Ebook_Formatted.docx` (Kindle / KDP) (brief §1).
+- Print versions: the spec table, page numbers (Q17), no running heads (Q18), correct left and right pages, real Word styles for everything, headings kept with the next text, no lone lines at page breaks, table header rows repeated, tables and images inside the margins. Hardcover is its own file so it can follow KDP's hardcover rules where they differ (I2).
+- Automatic table of contents with chapters and the relevant subchapters (client to-do 2; depth: Q7). All existing book parts keep their order; only the placement of the new table of contents and lists is agreed with the client (brief §8; Q8).
+- Figures and charts numbered continuously with automatic number fields plus an automatic list of figures (client to-do 4); tables numbered separately plus an automatic list of tables ("Tabellen Übersicht"). Existing caption and table-title text is used literally — none is made up. A number field only replaces a typed number when it shows the same number; on any conflict (a different number, a figure without a caption) the tool stops for that item and asks (brief §2). Handwritten in-text references are never changed; technical conflicts are reported (brief §6).
+- Typed bullets and numbers stay typed text and only get a style; real Word lists stay real lists — nothing is converted.
+- E-book: real heading styles and lists, original reading order, clickable table of contents and lists without page numbers, no print page setup, no manual line breaks or empty paragraphs, no forced fonts that limit the reader's choice; images sized for small screens; page-number references reported (brief §6, §9).
+
+**F7 — Swap in delivered images** (client to-do 3: "Later correct invoegen").
+When the client delivers better image files, the tool puts them in at the same
+place, keeping size, caption and number.
+
+**F13 — Manual changes carried over** (decided 2026-11-28 — as easy and clear
+for the user as possible). Every round is kept. The user may edit a delivered
+file in Word and upload it again:
+- every output carries an invisible tag (book, round, version), so the tool knows which delivered file it was and compares the upload with it;
+- it lists every manual change, in plain words ("3 words changed on page 41", "this caption set to 10 pt");
+- the changes go into the new version — in all three files, not only the one that was edited. Text changes become a new manuscript version (the original is kept); layout changes become a setting — "only here" or "for every element of this kind", the user picks;
+- where a change can't be carried over automatically (for example a moved image), the tool asks;
+- the report lists every manual change under its own heading, and the checks compare with the original plus exactly those changes (Appendix A, 0.13 and 16).
+
+**F8 — Checks.** Every output is compared with the original against the
+check list in Appendix A: everything must be identical except the listed
+allowed changes. Every run records the result of each check (passed / failed /
+not run, with why) in the report (F9). Every check has a test proving it
+catches its error. A failed content check blocks delivery: the deviation is put
+back to the original before anything goes out (brief §10).
+
+**F9 — One report per delivery** (decided 2026-11-27). Every delivery has
+exactly one report, a **PDF** so it reads well for anyone (decided 2026-11-27),
+written into the round folder. The brief's "no PDF in this phase" (§1) is about
+the book files, which stay DOCX until approval; the report is not the book.
+Readable layout: page 1 is an overview — what was done, what needs a decision,
+the files that go out — and the details follow. Made on the server from HTML
+(the same approach as the analysis report in `romans/`, code copied, not
+shared). It holds
+everything: the summary of the work, the files that go out and the page count
+per print version, the heading table with how sure the tool is of each heading,
+the analysis findings (F3), the result of every check, the changes made on
+purpose, and remaining technical issues. Its layout is at the end of
+Appendix A. Each delivery also includes the book's settings file and the tool
+version used ("alle benodigde aanvullende bronbestanden en scripts", brief §11).
+
+**F10 — Interface (until the web page exists).** A command on the server:
+Marijke runs the steps (with Claude) and sends the deliveries. LibreOffice and
+Source Sans Pro are installed on the server, so all page checks always run.
+The web page comes last (F12) and uses this same command.
+
+## Delivery order
+
+Step 0 comes first, so nothing built afterwards can break Kristiaan's live
+format-book. Then steps 1–3; the first delivery goes out only when all three
+are ready.
+
+0. **Groundwork** — fix romans' old lint and type errors; CI green on GitHub; the release folder and the automatic deploy (T2, T3), with format-book moved to the release folder. Needs the first push to GitHub — the branch is squashed first, so the wrong first brief never reaches the public repo.
+
+1. **Analysis** (F3), and the client questions below.
+2. **Checker** (F8) — built before anything changed leaves the house.
+3. **Structure preview + sample pages** — a copy with heading styles, caption numbers and the three automatic lists (table of contents, figures, tables), plus a few sample pages (F5) (client to-do 2 and 4, "Tabellen Übersicht").
+
+→ **Delivery 1** (the brief's first stop): structure preview + sample pages + **the report** (analysis findings, heading table, check results). Wait for the client's approval.
+
+4. **Full format** — the three DOCX files.
+
+→ **Delivery 2** (the brief's second stop): the three DOCX files + **the report** (summary, page counts, heading table, check results) + settings file and tool version. Wait for the client's approval.
+
+5. **Updates** — delivered images or a newer manuscript version → re-run steps 3–4.
+6. **Web page** (F12) — built last; front end only.
+
+## Testing, CI and deployment
+
+**T1 — Test levels** (decided 2026-11-28). All automatic; there is no manual
+check in Word on our side — the client opens every delivery in Word before he
+approves it.
+1. **Every check** in Appendix A, with a correct file (passes) and a deliberately broken file (fails).
+2. **Every step** — analysis, structure preview, sample pages, format, print PDF — on made-up manuscripts.
+3. **End to end** — a made-up book through all steps. (The proof with a second, different manuscript comes later — Phase 3.)
+4. **The real manuscript** — on the server only, never in the repo or in CI (public repo).
+5. **`romans/` stays green** — its tests, plus a format-book run with a test manuscript.
+
+**T2 — CI** (decided 2026-11-28). GitHub Actions on GitHub's own machines (free
+for a public repo; no load on the server), on every push and pull request to
+`master`. Separate jobs for `romans/`, `book_susanne/` and `web/`: lint (ruff),
+type check (mypy) and tests. LibreOffice and Source Sans Pro are installed in
+CI, so the page checks run there too. romans' old lint and type errors are fixed
+first, without changing behaviour, so CI starts green (decided 2026-11-28).
+
+**T3 — Deployment** (decided 2026-11-28). The live tools — format-book and the
+web page — run from a separate release folder on the server, never from the
+work folder. A small scheduled job on the server checks every few minutes for a
+new `master` version whose CI passed and deploys it automatically: install,
+smoke tests (a format-book run, a KDP susanne run on a made-up manuscript, the
+web page answering), then switch over. If a smoke test fails, it switches
+straight back and reports it. A deploy waits while a job is running, so nobody
+gets a new version in the middle of their work. The server pulls from GitHub;
+GitHub never gets access to the server. The scheduled job is registered as an
+Opus routine (`config/routines`), like the other scheduled jobs on the server.
+
+## Operations and data
+
+- **O1 — Where books live.** Book projects (F1) live on the server outside the release folder, so a deploy never touches them — and never in the repo.
+- **O2 — One job at a time.** Jobs run one after another in a queue: LibreOffice and the PDF engine are memory-hungry, and the server's 7.6 GB is shared with everything else. The web page shows the place in the queue.
+- **O3 — Errors.** If a step fails, the user gets a clear message and nothing half-finished is offered for download; the failure and its log are kept in the round folder. A book like the first one (about 28,000 words) should take a few minutes per step, not more.
+- **O4 — Reporting to Marijke.** Failed jobs, failed smoke tests and switched-back deploys are reported to Marijke as a note in her Opus inbox.
+- **O5 — Upload safety** (F12). Only `.docx` is accepted (no macro files), with a size limit; every file is checked before processing. The password is stored hashed; login attempts are limited.
+- **O6 — Approvals.** The client's approval of each delivery is recorded in the book's settings (date, by whom). The print PDFs (F11) are only made after Delivery 2 is approved (brief §1, stop rule).
+- **O7 — Retention and backup** — book projects stay until Marijke deletes them (or the user, through the web page). They are backed up like Memoria: nightly, encrypted, off the server to OneDrive, with 7 daily, 4 weekly and 12 monthly copies, covered by the weekly restore test (I8).
+- **O8 — Correction rounds** — every round is kept; manual changes in a delivered file are carried into the next version (F13, I9).
+
+## Acceptance criteria
+
+- [ ] Analyse on the first manuscript lists its outline and counts of images, tables and footnotes that match a manual count, plus its empty paragraphs, wrong language tags and advice per image.
+- [ ] Format produces the three DOCX files; each passes the file checks that predict Word's repair prompts (Appendix A, 14.2), and the table of contents, list of figures and list of tables fill in on field update.
+- [ ] All [gate] checks in Appendix A pass on all three files.
+- [ ] The print versions match the spec table.
+- [ ] The e-book DOCX has no page-number fields, no empty paragraphs and no manual line breaks; its table of contents entries are links.
+- [ ] The original manuscript file is byte-identical before and after every run.
+- [ ] Every step runs with no AI and no outside service — everything happens on the server.
+- [ ] Re-running on a newer manuscript version keeps the settings and answers.
+- [ ] A swapped-in image keeps its place, size, caption and number.
+- [ ] A non-technical user runs every step through the web page without help (F12, built last).
+- [ ] Every check in Appendix A has a test that proves it fails on a deliberately broken file.
+- [ ] Tests run on synthetic fixtures only — no client manuscript in the repo or CI (public repo).
+- [ ] CI is green on `master` for `romans/`, `book_susanne/` and `web/`.
+- [ ] A deploy with a failing smoke test switches back to the previous version by itself (tested on purpose).
+- [ ] format-book runs from the release folder, not from the work folder.
+
+## Phase 2 — after the client approves the DOCX files
+
+- **F11 — Print PDFs** — `Paperback_Formatted.docx` and `Hardcover_Formatted.docx` exported to print-ready PDF on the server (LibreOffice): fonts embedded, no crop marks, no password (brief §11). Every check runs again on the PDFs, including that the content is unchanged; the page checks then run on exactly what gets printed. KDP needs a PDF for print (decided 2026-11-27, Q23).
+- No EPUB: KDP takes the e-book as DOCX, so `Ebook_Formatted.docx` is the e-book delivery (Q23).
+
+## Phase 3 — a second book (later)
+
+Not now (decided 2026-11-28). Later, prove that the tool works for any book: a
+second, different non-fiction manuscript (real or made-up — decided then) runs
+through all steps without code changes, only its settings differ. Until then,
+"reusable" is a design rule: nothing book-specific in the code.
+
+## Web page — front end, built last
+
+**F12 — Web page** at `kdp-formatter.marijkevalk.nl` on Marijke's server, with
+its own password (not the shared Opus login), HTTPS only (decided 2026-11-28).
+Front end only: it calls each app's own command and holds no formatting logic,
+so `romans/` and `book_susanne/` stay independent (I3). Its code lives in its own
+folder, `web/`, at the repo root (I6).
+- **Choose** — two options: **KDP romans** (the romance formatter in `romans/`) and **KDP susanne** (this tool).
+- **Upload** — the manuscript (DOCX); for KDP romans also the book details the romans formatter needs (title, subtitle, series, pen name).
+- **Questions** — KDP susanne asks its questions on the page (unclear headings, number conflicts, bold/italic differences) and runs one step at a time.
+- **Report** — the report is published on the site: readable in the browser, and downloadable. KDP susanne: its PDF report (F9). KDP romans: the verification report, plus a separate button for the AI quality analysis (PDF; takes longer) (I7).
+- **Download** — the formatted manuscript files.
+
+## Out of scope
+
+- The cover.
+- Uploading to KDP.
+- Proofreading or content editing.
+- Fixed-layout e-books.
+- EPUB files — KDP takes the e-book as DOCX.
+
+## Decisions
+
+- 2026-11-27 — **Reusable**: a tool for any non-fiction book, not a one-off.
+- 2026-11-27 — **Self-service on Marijke's server**: people run it themselves through a web page on her server (`kdp-formatter.marijkevalk.nl`, its own password); LibreOffice runs there under the hood.
+- 2026-11-27 — **Independent code**: no shared code with `romans/`.
+- 2026-11-27 — **One report per delivery, as a PDF**: analysis findings, heading certainty, check results and summary together, easy to read for anyone (F9). The book files stay DOCX.
+- 2026-11-27 — **Client questions sent** to Kristiaan (21 questions).
+- 2026-11-27 — **Delivery formats**: e-book as DOCX, print as PDF (phase 2, F11), no EPUB; no bleed; colour or black-and-white not asked.
+- 2026-11-27 — **No AI in the tool**: rule-based, deterministic; structure detection asks the user when unclear.
+- 2026-11-27 — **Formatting only**: no content check at all — confirmed by the client's corrected brief.
+- 2026-11-27 — **Sources**: the client's specs and to-do list plus his corrected "formatting only" brief; the earlier, wrong brief is dropped.
+- 2026-11-27 — **Typed bullets and numbers stay typed text** (only styled, never converted), so not a single character changes. The first manuscript has no typed bullets; its typed numbers are in headings. Watch: the brief's e-book section asks for "echte lijsten" (§9) — for a future book with typed bullets, decide then.
+- 2026-11-27 — **Manuscript version not asked**: the tool re-runs on a newer version anyway (F1).
+- 2026-11-27 — **Font**: keep "Source Sans Pro" exactly as the manuscript names it; headings keep their current bold (existing emphasis); headings set by hand at another size (three chapter titles at 20 pt) get the style's size (18 pt) and are listed.
+- 2026-11-28 — **Testing, CI and deployment** (T1–T3): five automatic test levels, no manual Word check; CI on GitHub's machines for all three folders; romans' old errors fixed first; automatic deploy after green CI from a separate release folder, with smoke tests and automatic switch-back.
+- 2026-11-28 — **Web page with two options**: "KDP romans" and "KDP susanne" at `kdp-formatter.marijkevalk.nl` (own password); upload, report on the site, download; front end only, built last (F12).
+- 2026-11-28 — **Retention and backup**: book projects kept until deleted by hand; backed up like Memoria (O7).
+- 2026-11-28 — **Manual changes carried over**: every round kept; edits made by hand in a delivered file go into the next version, in all three files (F13).
+- 2026-11-28 — **Language**: report and web page in English (I10).
+- 2026-11-28 — **Second-book proof later**: moved to Phase 3 (I11).
+- 2026-11-28 — **Client answers received**: all decided except the body text (Q14), which he chooses on the sample pages. Changes from our proposals: tables get all lines (Q12); only chapters start on a new page, subchapters get space (Q1); the one link is removed (Q22).
+
+## Open questions
+
+Status per question: **open**, **asked**, or **decided** (with the answer).
+
+### For us
+
+- **I1 Page rendering** — **decided 2026-11-27:** the tool runs on Marijke's server, and LibreOffice runs there under the hood (with Source Sans Pro installed), so all page checks always run. Users install nothing.
+- **I1b Access** — **decided 2026-11-27:** a web page on Marijke's server at `kdp-formatter.marijkevalk.nl` with its own password, not the shared Opus login (decided 2026-11-28; F12) — the tool has to ask questions, which a one-shot command like format-book can't.
+- **I2 Hardcover rules** — found so far: 6 × 9 is a regular KDP trim size; bleed adds 3.2 mm on every side (page 6.125 × 9.25 in); minimum margins depend on the page count. Not yet confirmed: KDP's hardcover minimum page count and any hardcover-specific margins — Claude checks KDP's live pages before Delivery 2. — research
+- **I3 Shared code with `romans/`** — **decided 2026-11-27:** fully independent; copy the few pieces we need, so a change here can never break Kristiaan's format-book.
+- **I5 Planning** — the brief (§12) asks when the sample pages and the three DOCX files will be delivered. — decide later (once the analysis step is built).
+- **I6 Web page code** — **decided 2026-11-28:** its own folder `web/` at the repo root, next to `romans/` and `book_susanne/` — a thin front end that calls both apps' commands.
+- **I7 KDP romans on the web page** — **decided 2026-11-28:** both — the word-for-word verification report (as format-book gives now), plus a separate button for the AI quality analysis (`bookcraft analyze`, PDF; takes longer). The romans steps themselves stay as they are.
+- **I8 Retention and backup** — **decided 2026-11-28:** kept until deleted by hand; backed up like Memoria (nightly, encrypted, off the server; 7 daily / 4 weekly / 12 monthly; weekly restore test) — O7.
+- **I9 Correction rounds** — **decided 2026-11-28:** every round is kept; the user may edit a delivered file by hand, and the tool carries those changes into the new version, in all three files (F13).
+- **I10 Language** — **decided 2026-11-28:** the report and the web page are in English; the book itself stays in its own language (German).
+- **I11 Second manuscript** — **decided 2026-11-28:** not now; a later phase (Phase 3).
+
+### For the client (Kristiaan)
+
+Asked 2026-11-27, answered 2026-11-28. All values are in the spec table above.
+
+**A. Chapters and headings**
+- **Q1 Between chapters** — **decided:** chapters with one number (1 … X) start on a new page; numbered subchapters (1.1 …) don't — only space, at least one blank line ("Große Kapitel … bitte neue Seite, kleiner Kapitel … nur mit Abstand mind. Blank").
+- **Q2 Chapter titles** — **decided:** left-aligned, chapter starting about a quarter page down.
+- **Q3 Numbered subchapters** — **decided:** 18 pt before; two-line headings with the second line under the text.
+- **Q4 Unnumbered subheadings and example titles** — **decided:** 12 pt before.
+- **Q5 Examples and definitions** — **decided:** as now, bold title only, no numbers.
+
+**B. Table of contents and lists**
+- **Q6 Typed table of contents** — **decided:** replace it with the automatic one ("this one was only a placeholder"); still compared with the headings first (4.7).
+- **Q7 Table of contents depth** — **decided:** chapters and numbered subchapters.
+- **Q8 Placement and titles** — **decided:** table of contents at the front after the imprint; lists at the back; "Inhaltsverzeichnis", "Abbildungsverzeichnis", "Tabellenverzeichnis".
+
+**C. Figures, tables and captions**
+- **Q9 Numbering scheme** — **decided:** per chapter, for figures and tables.
+- **Q10 Caption look** — **decided:** as proposed.
+- **Q11 Figures** — **decided:** as proposed.
+- **Q12 Tables** — **decided:** all table lines (full grid) instead of horizontal lines only; the rest as proposed.
+- **Q13 Lists** — **decided:** as proposed.
+
+**D. Text and font**
+- **Q14 Body text** — he asked: "lets check, is it much bigger? Why so much space?" Answer: it is smaller and tighter than now — the manuscript is 11 pt with 16.0 pt from line to line; the proposal is 10.5 pt with 14.0 pt (measured from the font: Word's single line in Source Sans Pro is 1.257 × the font size). — **to choose on the sample pages** (F5 shows variants side by side).
+- **Q15 Other sizes** — **decided:** as proposed.
+- **Q16 Font** — **decided:** installed on his computer; every part of the book in Source Sans Pro. E-book font left to the reader (§9).
+
+**E. Pages**
+- **Q17 Page numbers** — **decided:** as proposed.
+- **Q18 Running heads** — **decided:** none.
+- **Q19 Front matter** — **decided:** as proposed.
+- **Q20 Paperback and hardcover** — **decided:** the same interior, unless KDP needs different hardcover margins.
+
+**F. Print and delivery**
+- **Q21 Colour and bleed** — **decided 2026-11-27:** colour or black-and-white is not asked (it doesn't change the layout). No bleed: no image reaches the page edge; 6 images slightly wider than the text area (up to 13.2 cm vs 12.6 cm) are scaled down in proportion to fit.
+- **Q22 Links** — **decided:** the one link (in chapter 3.3, pointing to an unrelated Wikipedia page) is a mistake and is removed; the linked words stay (0.12).
+- **Q23 Export** — **decided 2026-11-27:** e-book as DOCX; print as PDF (KDP needs it), made in phase 2 (F11); no EPUB.
+
+## Appendix A — Check list
+
+Every output is compared with the original manuscript. **Everything must be
+identical, except the allowed changes in section 0 below.** Anything else that
+differs is a failure. This is a technical integrity comparison, not a content
+review (client brief §2).
+
+### How the checks work
+
+- **Deterministic.** Every check is plain code: the same files in give the same result out. No AI anywhere.
+- **Results.** Each check reports passed / failed / not run (with why). Never "passed" unless it actually ran.
+- **Independent.** The checker reads the files with its own code, not the formatter's, so a bug in one is caught by the other.
+- **Proven.** Every check has a test that feeds it a deliberately broken file (an italic dropped, a number changed, a footnote removed, two paragraphs swapped …) and proves it fails. A check that cannot fail proves nothing.
+- **Tags:**
+  - **[gate]** — a content check: if it fails, nothing goes out until the deviation is put back to the original (brief §10).
+  - **[print]** — paperback and hardcover, each checked separately. **[ebook]** — the e-book only. No tag — all three outputs.
+  - **[renderer]** — needs LibreOffice to lay out the pages (installed on the server); if it fails, "not run".
+  - **[person]** — the tool finds and lists it; a person decides or looks.
+  - **[network]** — needs an internet connection; otherwise "not run".
+
+### 0. Allowed changes
+
+Always listed in the report, with counts. Nothing else may differ.
+
+- **0.1** Heading styles applied — heading text unchanged.
+- **0.2** Paragraph and character styles applied; manual font, size and spacing replaced by styles. Emphasis (bold, italic, …) is never touched.
+- **0.3** Empty paragraphs used as spacing removed.
+- **0.4** Typed bullets and numbers get a list style — the typed characters themselves stay; nothing is converted to Word numbering.
+- **0.5** Manual line breaks turned into paragraph breaks **[ebook]**.
+- **0.6** Manual page breaks replaced by the agreed chapter-start rule.
+- **0.7** Typed caption numbers replaced by Word number fields that show the same number.
+- **0.8** Generated content added — only what the brief allows (§2): table of contents, list of figures, list of tables, page numbers, number fields, navigation links. Running heads only if the client agrees.
+- **0.9** Language tags set to the book's language.
+- **0.10** Images swapped for files the client delivered (old and new file listed per image).
+- **0.11** The typed table of contents replaced by the automatic one — approved by the client 2026-11-28 (Q6: "this one was only a placeholder"). It is still compared with the headings first (4.7).
+- **0.13** Changes the user made by hand in a delivered file, carried into the new version (F13) — each one listed.
+- **0.12** The one hyperlink (chapter 3.3; it pointed to an unrelated Wikipedia page) removed; the linked words stay — approved by the client 2026-11-28 (Q22).
+
+### 1. Text — content identical
+
+- **1.1 Word sequence** [gate] — the full visible text equals the original word for word, generated content excluded. The first differences are shown with their location.
+- **1.2 Characters** [gate] — exact characters:
+  - **1.2.1** punctuation and quote marks („ “ » « ‚ ‘);
+  - **1.2.2** dashes and hyphens (– — -), including non-breaking and soft hyphens already in the original;
+  - **1.2.3** spaces: double spaces, non-breaking spaces, tabs;
+  - **1.2.4** symbols and special characters (€ % § × ≈ → and the like);
+  - **1.2.5** no autocorrect or smart-quote changes.
+- **1.3 Counts** [gate]:
+  - **1.3.1** word count, total;
+  - **1.3.2** word count per chapter;
+  - **1.3.3** character count with and without spaces.
+- **1.4 Numbers** [gate] — every number (digits, decimals, thousands separators, percentages, amounts, years) in the same order, as its own sequence, so a changed figure in a calculation cannot hide in a long text diff.
+- **1.5 Paragraph order** [gate] — the same paragraphs in the same order: none merged, split or moved (allowed changes excepted).
+- **1.6 Hidden content** [gate]:
+  - **1.6.1** no hidden text in the outputs;
+  - **1.6.2** no comments or tracked changes in the outputs;
+  - **1.6.3** any comments, tracked changes or hidden text in the original are reported, never silently accepted or dropped.
+- **1.7 Text in boxes and shapes** [gate] — text inside text boxes, shapes and diagrams identical.
+- **1.8 Equations** [gate] — the same number of Word equations, each identical.
+- **1.9 Existing fields** [gate] — fields already in the original (dates, page references, …) show the same result; none starts updating to something else.
+- **1.10 Content controls and bookmarks** [gate] — preserved with their text.
+- **1.11 Original headers and footers** [gate] — any text in the original's headers and footers is kept or reported, never silently dropped.
+- **1.12 No added breaks or hyphens** [gate] — no hard hyphens, soft hyphens or line breaks inserted (hyphenation is automatic only).
+
+### 2. Emphasis and characters
+
+- **2.1 Italic** [gate] — every italic stretch in the original is italic in the output, on exactly the same characters; no new italic.
+- **2.2 Bold** [gate] — the same for bold outside headings; no new bold except through heading styles.
+- **2.3 Underline and strikethrough** [gate] — preserved.
+- **2.4 Superscript and subscript** [gate] — preserved (footnote marks, units like m², powers in formulas).
+- **2.5 Capitals and small caps** [gate] — capitals formatting and small caps preserved.
+- **2.6 Colour and highlighting** — preserved, and reported for the colour / black-and-white choice.
+- **2.7 Symbol and equation fonts** [gate] — characters set in a symbol font (Symbol, Wingdings, …) and equations (Cambria Math) keep their font; switching them to Source Sans Pro would change what is shown.
+- **2.8 Glyph coverage** — every character used in the text exists in Source Sans Pro, in each face used (regular, italic, bold, bold italic). A missing one would show in another font or as a box.
+
+### 3. Structure and headings
+
+- **3.1 Heading decisions** — every heading is listed with its level and how it was decided:
+  - **3.1.1** by rule — all signals agree (size, bold, numbering);
+  - **3.1.2** answered by the user — signals were mixed, so the tool asked [person];
+  - **3.1.3** uncertain — not yet answered. Formatting does not run while any heading is uncertain.
+- **3.2 Heading text** [gate] — identical to the original line, typed numbers included.
+- **3.3 Numbering logic**:
+  - **3.3.1** numbered headings match their level (1 → chapter, 1.1 → subchapter, …);
+  - **3.3.2** gaps or duplicates (1.1, 1.2, 1.4) are used as a signal for possibly missed headings (3.4) — never reported as errors in the text (brief §2);
+  - **3.3.3** no skipped levels.
+- **3.4 Possibly missed headings** [person] — short bold or enlarged lines that did not become headings are listed for review.
+- **3.5 Two-line headings** — a heading split over two paragraphs in the original is reported; the 8 pt space comes only after the whole heading (client spec).
+- **3.6 Chapter count** — the same as in the approved outline.
+- **3.7 Book-part order** [gate] — all existing book parts in their original order and unchanged (title page, imprint, ISBN, copyright lines character for character).
+- **3.8 Clean headings** — no empty headings; no headings inside tables or text boxes.
+
+### 4. Table of contents and lists of figures and tables
+
+- **4.1 Table of contents** — entries equal the headings (same text, order and levels), to the agreed depth.
+- **4.2 List of figures** — entries equal the figure captions.
+- **4.3 List of tables** — entries equal the table captions.
+- **4.4 Up to date** — all three are fields set to update when the document opens; page numbers filled in where a renderer ran [renderer].
+- **4.5 Placement and titles** — where agreed, with the agreed titles.
+- **4.6 E-book** — entries are clickable and show no page numbers **[ebook]**.
+- **4.7 Typed table of contents** — the typed table of contents in the original is compared with the detected headings: the same titles character for character, the same order, the same numbering. Every difference is listed (a heading missing from the typed list, an entry without a heading, different wording); nothing is corrected.
+
+### 5. Lists
+
+- **5.1 Items** [gate] — the same list items, order and nesting.
+- **5.2 Numbering** [gate] — the displayed numbers equal the original numbers, including restarts.
+- **5.3 Consistency** — the same kind of element (definition, example, bullet list) always has the same style.
+
+### 6. Images and charts
+
+- **6.1 Count** [gate] — the same number of images and charts.
+- **6.2 Same files** [gate] — each image binary identical to the original, unless swapped on purpose (0.10).
+- **6.3 Position** [gate] — each image sits between the same paragraphs as in the original.
+- **6.4 No distortion** [gate] — aspect ratio and cropping unchanged.
+- **6.5 Fits**:
+  - **6.5.1** inside the text area, width and height **[print]**;
+  - **6.5.2** at most the screen width **[ebook]**.
+- **6.6 Resolution** — effective dpi at the placed size; a warning below 300 dpi **[print]**.
+- **6.7 Embedded** — every image is stored in the file, none only linked to a file elsewhere.
+- **6.8 No recompression** — Word's "compress pictures" is switched off in the outputs, so saving in Word never lowers image quality.
+- **6.9 Not clipped** — paragraphs that hold an image or equation have no exact line spacing (exact spacing cuts them off).
+- **6.10 Anchoring** — floating images stay anchored to the same paragraph **[print]**; images are inline **[ebook]**.
+- **6.11 Alt text** [gate] — existing alt text unchanged; none added.
+- **6.12 Other objects** [gate] — ink drawings, shapes, diagrams, embedded charts (with their data) and embedded objects counted and preserved.
+- **6.13 Legibility** [person] — images placed much smaller than their own size (below half) are listed for review: small text in charts may become unreadable (brief §7).
+- **6.14 Colour** — colour images and charts are listed when the book is printed in black-and-white **[print]** (brief §7).
+
+### 7. Captions and numbering
+
+- **7.1 One caption each** — every figure and table has exactly one caption next to it; ones without are listed.
+- **7.2 Caption text** [gate] — identical to the original, apart from the number turned into a field (0.7).
+- **7.3 Figure numbering** — follows the agreed scheme (per chapter, e.g. 3.1, 3.2 …, or 1…n through the book — Q9), without gaps.
+- **7.4 Table numbering** — continuous, separately from figures.
+- **7.5 Number conflicts** [person] — every place where an automatic number would differ from the typed one is listed; that item stays unnumbered until the user decides (brief §2).
+- **7.6 Labels** — differing labels ("Abb." vs "Abbildung") are reported only where they would split the numbering or the list of figures — a technical conflict, never a remark on the text (brief §2); the text is never changed.
+- **7.7 Caption position** — captions above vs below are reported if inconsistent, never moved.
+- **7.8 In-text references** — references like "siehe Abbildung 3" match the new numbers; mismatches are listed, the text never changed (brief §6).
+
+### 8. Tables
+
+- **8.1 Count** [gate] — the same number of tables.
+- **8.2 Shape** [gate] — rows × columns and merged cells unchanged.
+- **8.3 Cell content** [gate] — every cell's text identical, numbers included (sections 1 and 2 also run on cells).
+- **8.4 Header row** — marked to repeat on every page the table runs over **[print]**.
+- **8.5 Fits**:
+  - **8.5.1** within the text width **[print]**;
+  - **8.5.2** tables too wide or complex for small screens reported **[ebook]**.
+- **8.6 Rows** — no row split across two pages **[print]**.
+- **8.7 Nested tables** — reported.
+- **8.8 Uniform style** — all tables use the same table style (brief §7).
+
+### 9. Footnotes and endnotes
+
+- **9.1 Count** [gate] — the same number of footnotes and endnotes.
+- **9.2 Text** [gate] — each note's text identical.
+- **9.3 Position** [gate] — each reference mark sits after the same word as in the original.
+- **9.4 Numbering** — continuous, without gaps.
+
+### 10. Links and references
+
+- **10.1 Hyperlinks** [gate] — same count, same addresses, same link text — except links removed with the client's OK (0.12).
+- **10.2 Reachable** [network] — external links answer; optional.
+- **10.3 Internal references** — no broken bookmarks; no "Error! Reference source not found" / "Fehler! Verweisquelle konnte nicht gefunden werden".
+- **10.4 Bookmark targets** — every internal link and table-of-contents entry points to an existing bookmark.
+
+### 11. Print layout [print]
+
+- **11.1 Page size** — 15.24 × 22.86 cm in every section.
+- **11.2 Margins** — inside 1.40, outside 1.15, top 1.25, bottom 1.45 cm; mirrored; no gutter.
+- **11.3 Fonts**:
+  - **11.3.1** all text in Source Sans Pro, apart from symbol fonts (2.7); any other font listed with where;
+  - **11.3.2** fonts set explicitly, not through the document theme (a theme change would otherwise change them);
+  - **11.3.3** fonts embedded in the file (KDP asks for embedded fonts).
+- **11.4 Specified styles** (client spec):
+  - **11.4.1** chapter headings 18 pt;
+  - **11.4.2** numbered subchapters 14 pt, 8 pt after the whole heading;
+  - **11.4.3** unnumbered subheadings and example titles 12 pt bold, no space before the following text;
+  - **11.4.4** body paragraphs 8 pt after.
+- **11.5 Other styles** — body text, footnotes, captions, table text and list spacing match the book's settings.
+- **11.6 Keeping together**:
+  - **11.6.1** keep-with-next on every heading;
+  - **11.6.2** keep-lines-together on headings (a two-line heading never splits);
+  - **11.6.3** widow and orphan control on body text.
+- **11.7 Leftover manual formatting** — font, size or spacing set by hand that overrides the styles is listed.
+- **11.8 Spacing** — no empty paragraphs used as spacing, except the agreed space between chapters.
+- **11.9 Pages**:
+  - **11.9.1** page numbers present, none on the title and imprint pages;
+  - **11.9.2** odd pages on the right;
+  - **11.9.3** the chapter-start rule applied;
+  - **11.9.4** blank pages, if any, carry no page number or header.
+- **11.10 Headers and footers** — as agreed.
+- **11.11 Hyphenation** — automatic hyphenation on, in the book's language.
+- **11.12 Compatibility** — the files are in current Word format, not compatibility mode (that changes the layout).
+- **11.13 Paperback vs hardcover** — the two files differ only where intended.
+
+### 12. Rendered pages [print] [renderer]
+
+- **12.1 Page count** — per version.
+- **12.2 KDP inside margin** — at least KDP's minimum for that page count.
+- **12.3 Page breaks** — no heading at the bottom of a page; no lone first or last lines.
+- **12.4 Blank space** — no unintended blank pages or large gaps.
+- **12.5 Nothing cut off or overlapping** — no image, table or text outside the margins; no objects overlapping text (brief §10).
+- **12.6 Fonts** — no font substituted while rendering.
+- **12.7 Previews** — page images saved, for anyone who wants to look; optional, internal only, never delivered (brief §1).
+
+LibreOffice lays pages out slightly differently from Word, so 12.1–12.6 are a close estimate for the DOCX files; for the print PDFs (F11) they are exact, because those PDFs are made by LibreOffice itself.
+
+### 13. E-book [ebook]
+
+- **13.1 No print elements** — no page numbers, headers or footers.
+- **13.2 Clean paragraphs** — no manual line breaks, no empty paragraphs, no tabs used for indentation.
+- **13.3 Links** — table of contents entries and internal references are clickable; external links use a valid address (http, https, mailto).
+- **13.4 Images** — inline, sized relative to the screen.
+- **13.5 No text boxes** — text boxes and floating shapes reported.
+- **13.6 Heading order** — real heading styles, no skipped levels, original reading order.
+- **13.7 Page-number references** — page references (fields, or typed ones like "Seite 12") are reported; the text is never changed (brief §6).
+- **13.8 No print page setup** — no mirrored or print margins.
+- **13.9 Reader's choice** — no forced font size or family on body text beyond the styles, so the reader's own settings work (brief §9).
+
+### 14. File integrity and delivery
+
+- **14.1 Original unchanged** [gate] — the original file is byte-identical before and after the run.
+- **14.2 Valid files** — each output:
+  - **14.2.1** parses without errors;
+  - **14.2.2** has every internal reference to images and parts resolving;
+  - **14.2.3** lists every part's content type;
+  - **14.2.4** has unique drawing and bookmark IDs (duplicates make Word show a repair prompt).
+- **14.3 Checker coverage** — every kind of element in the original is one the checker understands; anything it doesn't is listed as "not checked", never skipped silently.
+- **14.4 Reproducible** — tool version, settings and the original's checksum recorded; running twice gives the same output.
+- **14.5 File names** — as agreed.
+- **14.6 What goes out** — every file that goes out, with name, size, checksum and (print) page count.
+- **14.7 Delivery complete** — the files, the report, the settings file, the tool version and the page counts are all present (F9); the book files are DOCX — no book PDF or EPUB in this phase (brief §1, §11); the report is a PDF.
+- **14.8 Delivery gate** — if any [gate] check fails, nothing goes out.
+
+### 15. Formatting consistency — reported in the analysis
+
+Inconsistencies in the *formatting* are reported (inconsistencies in the *content* are not — brief §2).
+
+- **15.1 Headings per level** — same font, size, weight, alignment and spacing; differences listed (e.g. three chapter titles at 20 pt instead of 18 pt).
+- **15.2 Captions** — same font, size, bold/italic, alignment and position; differences listed.
+- **15.3 Body text** — same font, size, line spacing and alignment.
+- **15.4 Lists** — same bullet, indent and spacing.
+- **15.5 Tables** — same borders, header formatting and text size.
+- **15.6 Footnotes** — same font and size.
+- **15.7 Bold and italic differences** [person] — where one element is bold or italic and its siblings are not (one caption bold, the others not), it is listed and a person decides; never changed automatically, because bold and italic are protected (brief §2).
+- **15.8 After formatting** — every element of one kind looks the same: one style per kind, no manual formatting left (see 11.7).
+
+### 16. Manual changes carried over (F13)
+
+- **16.1 Tag** — every output carries the invisible tag (book, round, version); an uploaded file without a tag is treated as a new manuscript version.
+- **16.2 Found** — every difference between the uploaded file and the file the tool delivered is found and listed, text and layout.
+- **16.3 Everywhere** — each carried-over text change is in all three new files.
+- **16.4 Nothing else** — apart from the listed manual changes, the new version still matches the original (all [gate] checks run against the original plus those changes).
+- **16.5 Asked, not guessed** [person] — a change the tool can't carry over automatically is listed and asked about.
+
+### The report — one PDF per delivery (F9)
+
+Page 1 is the overview (items 1, 2 and 6 in short); the details follow.
+
+1. **Summary** — what was done, the files that go out with their page counts (14.6), and the passed / failed / not run counts.
+2. **Failed and not run** — first, with details and locations.
+3. **Headings** — the full table: level, text, how sure the tool is (by rule / answered by the user / uncertain — 3.1).
+4. **Findings** — the analysis (F3): inventory, formatting inconsistencies (15), the typed table of contents compared with the headings (4.7), image advice, proposed deviations. Mostly in Delivery 1.
+5. **Changes made on purpose** — with counts (section 0); manual changes by the user under their own heading (F13).
+6. **Remaining technical issues** — anything that still needs a decision.
+7. **Passed** — one line per check.
+8. **Settings and tool version** used for this delivery.

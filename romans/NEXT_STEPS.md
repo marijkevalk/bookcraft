@@ -7,7 +7,7 @@ Tracked in the Opus vault as FR-120.
 
 1. **Merge to `master`** — benchmark signed off (see below), so the branch can
    land. Once merged, the install command drops the `@feature/...` suffix:
-   `uvx --from git+https://github.com/marijkevalk/bookcraft.git book-formatter serve`.
+   `uvx --from git+https://github.com/marijkevalk/bookcraft.git#subdirectory=romans book-formatter serve`.
 
 2. **Optional — double-click bundle for Kristiaan** (only if the uvx/pip route
    in `docs/INSTALL.md` is too fiddly). Config is ready; must be built on the
