@@ -7,6 +7,7 @@
     book-susanne preview --book DIR                  step 3: Delivery 1 (preview + samples)
     book-susanne approve --book DIR ROUND --by NAME [--body B]
     book-susanne format --book DIR                   step 4: Delivery 2 (three DOCX files)
+    book-susanne print-pdf --book DIR                phase 2: print PDFs (after approval)
 
 Each step is a separate run; nothing moves on by itself (brief §1).
 """
@@ -30,11 +31,14 @@ from book_susanne import (
     deliver,
     docxread,
     formatter,
+    pdfcheck,
+    printpdf,
+    render,
     samples,
     structure,
 )
 from book_susanne.analysis import analyse
-from book_susanne.project import BOOKS_ROOT, Book, ProjectError, init_book
+from book_susanne.project import BOOKS_ROOT, Book, ProjectError, init_book, sha256
 from book_susanne.report import render_delivery_html, render_html, write_pdf
 from book_susanne.structure import Structure
 
@@ -430,6 +434,93 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
     except Exception as exc:
         raise _failed_round(out, exc) from exc
     _summary(out, paper.pages, everything)
+
+
+@cli.command("print-pdf")
+@click.option("--book", "book_dir", type=click.Path(file_okay=False))
+@click.option("--name")
+def print_pdf(book_dir: str | None, name: str | None) -> None:
+    """Phase 2: print-ready PDFs of the approved paperback and hardcover (F11)."""
+    book = _book(book_dir, name)
+    settings = book.settings()
+    approved = [x for x in settings.get("approvals") or [] if x.get("delivery") == 2]
+    if not approved:
+        raise click.ClickException(
+            "Delivery 2 is not approved yet — the print PDFs come after it (O6): "
+            "book-susanne approve ROUND --by NAME"
+        )
+    src = book.root / "rounds" / approved[-1]["round"]
+    info = json.loads((src / "round.json").read_text())
+    layout = book.layout()
+    try:
+        book.verify_originals()
+        _doc, _st, a, _layout, _manuscript = _analysed(book)
+    except ProjectError as exc:
+        raise click.ClickException(str(exc)) from exc
+    out = book.new_round()
+    work = out / "_internal"
+    work.mkdir()
+    try:
+        sets: list[tuple[str, list[checker.Result]]] = []
+        files: list[tuple[str, str]] = []
+        pages = None
+        for kind, docx_name in (
+            ("paperback", "Paperback_Formatted.docx"),
+            ("hardcover", "Hardcover_Formatted.docx"),
+        ):
+            approved_docx = src / docx_name
+            made = printpdf.make(approved_docx, out / f"{kind.title()}_Print.pdf", work / kind)
+            results = pdfcheck.check_pdf(made.source, made.pdf, layout, kind, None)
+            results = [r for r in results if r.id != "14.1"]
+            unchanged = info.get("sha256", {}).get(docx_name) == sha256(approved_docx)
+            same = printpdf.same_but_numbers(approved_docx, made.source, made.renumbered)
+            if not unchanged:
+                same = checker.Result(
+                    "14.1",
+                    "Approved file unchanged",
+                    checker.FAILED,
+                    True,
+                    f"{docx_name} changed after it was delivered in {src.name}",
+                )
+            results.append(same)
+            results += [
+                checker.Result(
+                    "14.5", "File names", checker.PASSED, False, f"{kind.title()}_Print.pdf"
+                ),
+                checker.Result("14.6", "What goes out", checker.PASSED, False, "listed on page 1"),
+                checker.Result(
+                    "14.7", "Delivery complete", checker.PASSED, False, "PDF, report, settings"
+                ),
+            ]
+            why = f"checked on the book file in {src.name} (Delivery 2)"
+            reasons = {cid: why for cid, _, _ in checker.CATALOG}
+            sets.append((f"{kind.title()} PDF", deliver.finish(results, reasons)))
+            pages = render.page_count(made.pdf)
+            files.append(
+                deliver.describe(made.pdf, f"{kind}, print-ready, 6 × 9 in, fonts embedded", pages)
+            )
+        files += [
+            ("report.pdf", "this report"),
+            ("settings.yml, layout.yml", "the book's settings and the layout used"),
+            ("TOOL_VERSION.txt", deliver.tool_version()),
+        ]
+        html = render_delivery_html(
+            a,
+            sets,
+            files,
+            out.name.replace("-", " "),
+            _title(a, book.manuscript()),
+            "Print PDFs — paperback and hardcover",
+            [f"Made from {src.name}, approved by {approved[-1]['by']} on {approved[-1]['date']}."],
+            pages,
+        )
+        (out / "report.html").write_text(html)
+        write_pdf(html, out / "report.pdf")
+        deliver.record(out, book, 3, files, sets, layout)
+        book.verify_originals()
+    except Exception as exc:
+        raise _failed_round(out, exc) from exc
+    _summary(out, pages, [r for _, rs in sets for r in rs])
 
 
 @cli.command()

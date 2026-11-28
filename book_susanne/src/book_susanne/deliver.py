@@ -292,6 +292,7 @@ def record(
         "tool": tool_version(),
         "manuscript": versions[-1] if versions else None,
         "files": [name for name, _ in files],
+        "sha256": {name: sha256(out / name) for name, _ in files if (out / name).is_file()},
         "gate": checker.gate_ok(results),
     }
     (out / "round.json").write_text(json.dumps(info, indent=2, ensure_ascii=False) + "\n")

@@ -255,7 +255,7 @@ Opus routine (`config/routines`), like the other scheduled jobs on the server.
 
 ## Phase 2 — after the client approves the DOCX files
 
-- **F11 — Print PDFs** — `Paperback_Formatted.docx` and `Hardcover_Formatted.docx` exported to print-ready PDF on the server (LibreOffice): fonts embedded, no crop marks, no password (brief §11). Every check runs again on the PDFs, including that the content is unchanged; the page checks then run on exactly what gets printed. KDP needs a PDF for print (decided 2026-11-27, Q23).
+- **F11 — Print PDFs** — `Paperback_Formatted.docx` and `Hardcover_Formatted.docx` exported to print-ready PDF on the server (LibreOffice): fonts embedded, no crop marks, no password (brief §11). Every check runs again on the PDFs, including that the content is unchanged; the page checks then run on exactly what gets printed. KDP needs a PDF for print (decided 2026-11-27, Q23). — **built 2026-11-28**: `book-susanne print-pdf` (only after Delivery 2 is approved) writes `Paperback_Print.pdf` and `Hardcover_Print.pdf` from exactly the approved files (checksums recorded at delivery): exact 6 × 9 in pages, every font embedded, images not recompressed, German hyphenation. The contents and list page numbers are set to the PDF's own pages (the only difference from the approved DOCX, checked). Checks on the PDF: every word and number of the book file appears in the same order (page numbers, list labels and repeated table headers aside; hyphenation ignored), page size, KDP page range and inside margin, blank pages, fonts, contents page numbers, valid file.
 - No EPUB: KDP takes the e-book as DOCX, so `Ebook_Formatted.docx` is the e-book delivery (Q23).
 
 ## Phase 3 — a second book (later)

@@ -21,6 +21,14 @@ Run every `uv` command from inside the app's folder.
   and holds a shared lock on `/srv/bookcraft/state/jobs.lock`, so a deploy waits for running jobs.
 - So: a change goes live only by pushing to `master` with green CI. `deploy.py --status` / `--rollback`.
 
+## Server needs (book_susanne)
+
+- LibreOffice (`soffice`), the Source Sans Pro fonts and the hyphenation patterns `hyphen-de`,
+  `hyphen-en-us` (apt) — without them the print PDFs have no hyphenation.
+- LibreOffice snaps some page sizes to a nearby paper format on import (6 × 9 in comes out
+  0.16 pt taller); `render.to_pdf` nudges a copy until the PDF is exact and remembers the
+  nudge in `/srv/bookcraft/state/page-nudges.json`.
+
 ## Rules
 
 - This repo is public: never commit manuscripts or client deliverables (`book_susanne/manuscript/` is gitignored).

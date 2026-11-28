@@ -316,6 +316,14 @@ def smoke_book_susanne(release: Path) -> None:
                 raise RuntimeError(f"book-susanne format wrote no {name}")
         if (out / "NOT_READY.txt").exists():
             raise RuntimeError("book-susanne format: content checks failed")
+        run([*cli, "approve", "--book", book, "round-003", "--by", "smoke"], cwd=app)
+        run([*cli, "print-pdf", "--book", book], cwd=app)
+        out = work / "book" / "rounds" / "round-004"
+        for name in ("Paperback_Print.pdf", "Hardcover_Print.pdf", "report.pdf"):
+            if not (out / name).exists():
+                raise RuntimeError(f"book-susanne print-pdf wrote no {name}")
+        if (out / "NOT_READY.txt").exists():
+            raise RuntimeError("book-susanne print-pdf: content checks failed")
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
