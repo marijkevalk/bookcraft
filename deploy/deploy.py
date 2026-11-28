@@ -237,6 +237,64 @@ def smoke(release: Path) -> None:
         raise RuntimeError("format-book verification did not report 0 text mismatches")
 
 
+def smoke_book_susanne(release: Path) -> None:
+    """book_susanne: init + analyze a made-up manuscript, PDF report included."""
+    app = release / "book_susanne"
+    if not (app / "pyproject.toml").exists():
+        return
+    work = release / ".smoke"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir()
+    try:
+        ms = work / "smoke.docx"
+        run(
+            [
+                "uv",
+                "run",
+                "--no-sync",
+                "--no-progress",
+                "python",
+                "-c",
+                "import sys, pathlib; from tests.conftest import make_manuscript; "
+                "make_manuscript(pathlib.Path(sys.argv[1]))",
+                str(ms),
+            ],
+            cwd=app,
+        )
+        book = str(work / "book")
+        run(
+            [
+                "uv",
+                "run",
+                "--no-sync",
+                "--no-progress",
+                "book-susanne",
+                "init",
+                str(ms),
+                "--book",
+                book,
+            ],
+            cwd=app,
+        )
+        run(
+            [
+                "uv",
+                "run",
+                "--no-sync",
+                "--no-progress",
+                "book-susanne",
+                "analyze",
+                "--book",
+                book,
+            ],
+            cwd=app,
+        )
+        if not (work / "book" / "rounds" / "round-001" / "report.pdf").exists():
+            raise RuntimeError("book-susanne analyze wrote no PDF report")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def post_check(release: Path) -> None:
     if os.environ.get("DEPLOY_FAIL_POST"):
         raise RuntimeError("post-switch check forced to fail (DEPLOY_FAIL_POST)")
@@ -297,6 +355,7 @@ def cycle(root: Path = ROOT) -> int:
         try:
             release = build(root, sha)
             smoke(release)
+            smoke_book_susanne(release)
         except Exception as exc:
             write_state({**state, "failed": sha}, root)
             report(

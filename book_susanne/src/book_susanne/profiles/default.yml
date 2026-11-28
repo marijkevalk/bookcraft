@@ -1,0 +1,68 @@
+# Default layout profile — the client's specs (2026-11-27) and his answers
+# (2026-11-28). See PRD.md "Layout specs". A book's settings.yml can override
+# any value; nothing book-specific lives in the code.
+name: default
+language: de-DE
+
+page:
+  trim_cm: [15.24, 22.86]
+  margins_cm: {inside: 1.40, outside: 1.15, top: 1.25, bottom: 1.45}
+
+font: Source Sans Pro
+
+body:
+  size_pt: 10.5
+  line_pt: 14.0
+  align: justify
+  hyphenate: true
+  after_pt: 8
+  # shown side by side on the sample pages (Q14): [size, line-to-line]
+  variants: [[11, 16], [10.5, 14], [11, 15]]
+
+chapter: {size_pt: 18, bold: true, align: left, new_page: true, start_offset_page: 0.25}
+subchapter: {size_pt: 14, bold: true, before_pt: 18, after_pt: 8, hanging_indent: true}
+subheading: {size_pt: 12, bold: true, before_pt: 12, after_pt: 0}
+caption: {size_pt: 9, label_bold: true, source_size_pt: 8, position: below}
+table: {size_pt: 9, grid: all, header_bold: true, numbers: right_tabular}
+list: {bullet: "•", indent_cm: 0.5, between_pt: 2, after_pt: 8}
+footnote: {size_pt: 8.5}
+sources: {size_pt: 9, hanging_indent: true}
+page_numbers: {position: bottom_outside, style: arabic, count_from: title_page, show_from: chapter_1}
+running_heads: false
+
+min_image_dpi: 300
+
+# Words the tool recognises, per book language.
+labels:
+  de:
+    figure: [Abbildung, Abb., Grafik]
+    table: [Tabelle, Tab.]
+    toc: [Inhaltsverzeichnis, Inhalt]
+    figures_list: Abbildungsverzeichnis
+    tables_list: Tabellenverzeichnis
+    sources: [Quellenverzeichnis, Literaturverzeichnis, Quellen, Literatur]
+    source_line: [Quelle, Quellen]
+  en:
+    figure: [Figure, Fig.]
+    table: [Table]
+    toc: [Contents, Table of Contents]
+    figures_list: List of Figures
+    tables_list: List of Tables
+    sources: [References, Bibliography, Sources]
+    source_line: [Source, Sources]
+
+# KDP minimum inside margin by page count (KDP help "Set Trim Size, Bleed,
+# and Margins"; check the live page before a delivery — PRD I2).
+kdp_inside_margin_in:
+  - [24, 150, 0.375]
+  - [151, 300, 0.5]
+  - [301, 500, 0.625]
+  - [501, 700, 0.75]
+  - [701, 828, 0.875]
+
+# Source Sans Pro 2.040, measured 2026-11-28 on German text: Word's single
+# line = 1.257 x size; average character advance (spaces included).
+font_metrics:
+  line_height_em: 1.257
+  avg_char_em: 0.4251
+  avg_char_em_bold: 0.4505

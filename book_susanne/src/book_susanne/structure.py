@@ -1,0 +1,275 @@
+"""Rule-based structure detection (PRD F4) — no AI.
+
+Every heading gets a kind and says how it was decided: by rule (all signals
+agree), answered by the user, or uncertain (the tool asks instead of
+guessing). Sizes are judged relative to the body text, so the rules fit any
+book. Heading text is never changed.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import Any
+
+from book_susanne.docxread import Doc, Para
+
+KINDS = ("chapter", "part", "subchapter", "subheading", "text")
+LEVEL = {"chapter": 1, "part": 1, "subchapter": 2, "subheading": 3}
+
+_N1 = re.compile(r"^\d+\.(\s|$)")
+_N2 = re.compile(r"^\d+\.\d+\.?(\s|$)")
+_N3 = re.compile(r"^\d+\.\d+\.\d+")
+
+
+def norm(text: str) -> str:
+    """Comparison form: Unicode NFC, whitespace collapsed, trailing colon kept."""
+    return " ".join(unicodedata.normalize("NFC", text).split())
+
+
+@dataclass
+class Heading:
+    idx: int
+    text: str
+    kind: str  # chapter | part | subchapter | subheading
+    how: str  # rule | answered | uncertain
+    reason: str = ""
+    key: str = ""
+    size: float = 0.0
+    bold: bool = False
+
+    @property
+    def level(self) -> int:
+        return LEVEL[self.kind]
+
+
+@dataclass
+class Caption:
+    idx: int
+    kind: str  # figure | table
+    label: str
+    number: str
+    text: str
+
+
+@dataclass
+class Structure:
+    body_size: float
+    title_lines: list[int] = field(default_factory=list)
+    front_labels: list[int] = field(default_factory=list)
+    toc_title: int | None = None
+    toc_entries: list[int] = field(default_factory=list)
+    headings: list[Heading] = field(default_factory=list)
+    captions: list[Caption] = field(default_factory=list)
+    first_chapter: int | None = None
+    source_lines: list[int] = field(default_factory=list)
+
+    @property
+    def uncertain(self) -> list[Heading]:
+        return [h for h in self.headings if h.how == "uncertain"]
+
+    def kinds(self) -> Counter[str]:
+        return Counter(h.kind for h in self.headings)
+
+
+def body_size(doc: Doc) -> float:
+    sizes: Counter[float] = Counter()
+    for p in doc.paragraphs:
+        if len(p.text.strip()) > 80:
+            sizes.update(p.sizes)
+    return sizes.most_common(1)[0][0] if sizes else doc.default_size
+
+
+def caption_regex(labels: dict[str, Any]) -> dict[str, re.Pattern[str]]:
+    out = {}
+    for kind in ("figure", "table"):
+        words = "|".join(re.escape(w) for w in labels.get(kind, []))
+        out[kind] = re.compile(
+            rf"^(?P<label>{words})\s*(?P<num>\d+(?:\.\d+)*)\s*[:.\-–—]?\s*(?P<text>.*)$",
+            re.S,
+        )
+    return out
+
+
+def answer_keys(doc: Doc) -> dict[int, str]:
+    """A stable key per paragraph for saved answers: its text (+#n if repeated).
+
+    Text, not position, so answers survive a newer manuscript version where
+    paragraphs moved.
+    """
+    seen: Counter[str] = Counter()
+    keys = {}
+    for p in doc.paragraphs:
+        t = norm(p.text)
+        if not t:
+            continue
+        seen[t] += 1
+        keys[p.idx] = t if seen[t] == 1 else f"{t}#{seen[t]}"
+    return keys
+
+
+def _classify(p: Para, b: float, front: bool) -> tuple[str, str, str]:
+    """(kind, how, reason) for one paragraph — the rules."""
+    t = norm(p.text)
+    big, mid, plus = p.size >= b * 1.4, p.size >= b * 1.2, p.size >= b * 1.05
+    # Numbered or enlarged titles can run over two lines; a bold line at body
+    # size that long is a sentence.
+    limit = 200 if (plus or _N1.match(t) or _N2.match(t)) else 100
+    short = len(t) <= limit and "\n" not in p.text.strip()
+    if not t or not short or p.list_item or p.in_table:
+        return "text", "rule", ""
+    style = p.style.lower()
+    m = re.match(r"^(heading|überschrift)\s*(\d)", style)
+    if m:
+        level = int(m.group(2))
+        kind = "chapter" if level == 1 else ("subchapter" if level == 2 else "subheading")
+        return kind, "rule", f"style {p.style}"
+    if _N2.match(t) and not _N3.match(t):
+        if p.bold and mid and not big:
+            return "subchapter", "rule", ""
+        if p.bold or mid:
+            return (
+                "subchapter",
+                "uncertain",
+                (
+                    f"numbered like a subchapter, but {p.size:g} pt"
+                    f"{' bold' if p.bold else ', not bold'}"
+                    f" (subchapters are about {b * 1.27:.0f} pt bold)"
+                ),
+            )
+        return "text", "rule", ""
+    if _N3.match(t):
+        if p.bold:
+            return (
+                "subheading",
+                "uncertain",
+                "numbered at a third level (x.y.z) — no rule for that level yet",
+            )
+        return "text", "rule", ""
+    if _N1.match(t):
+        if p.bold and big:
+            return "chapter", "rule", ""
+        if p.bold and plus:
+            return (
+                "chapter",
+                "uncertain",
+                (f"numbered like a chapter, but only {p.size:g} pt — smaller than a chapter title"),
+            )
+        if big:
+            return (
+                "chapter",
+                "uncertain",
+                "numbered like a chapter and large, but not bold",
+            )
+        return "text", "rule", ""
+    # unnumbered
+    if p.bold and big:
+        return "part", "rule", ""
+    if front:
+        return "text", "rule", ""
+    if p.bold and mid:
+        return (
+            "subheading",
+            "uncertain",
+            (f"bold, {p.size:g} pt, no number — a part, a subchapter or a subheading?"),
+        )
+    if p.bold and plus:
+        if t.endswith(":"):
+            return (
+                "subheading",
+                "uncertain",
+                "bold like a subheading, but ends with a colon — a label?",
+            )
+        if p.italic:
+            return (
+                "subheading",
+                "uncertain",
+                "bold and italic — a subheading or an emphasised line?",
+            )
+        return "subheading", "rule", ""
+    if p.bold:
+        return (
+            "subheading",
+            "uncertain",
+            (f"bold at body size ({p.size:g} pt) — a subheading or an emphasised sentence?"),
+        )
+    return "text", "rule", ""
+
+
+def _is_source_line(t: str, labels: dict[str, Any], p: Para, st: Structure) -> bool:
+    """A short line right under a caption that names a source ("… Quelle: …")."""
+    if not st.captions or p.idx - st.captions[-1].idx > 3 or len(t) > 300:
+        return False
+    return any(re.search(rf"\b{re.escape(w)}\s*:", t) for w in labels.get("source_line", []))
+
+
+def detect(doc: Doc, labels: dict[str, Any], answers: dict[str, str]) -> Structure:
+    b = body_size(doc)
+    st = Structure(body_size=b)
+    paras = [p for p in doc.paragraphs if not p.empty]
+    keys = answer_keys(doc)
+    caps = caption_regex(labels)
+    toc_words = {norm(w).lower() for w in labels.get("toc", [])}
+
+    # Title page: leading large lines before anything else.
+    i = 0
+    while i < len(paras) and paras[i].size >= b * 1.4 and not paras[i].bold:
+        st.title_lines.append(paras[i].idx)
+        i += 1
+
+    # Typed table of contents: from its title until the real first chapter,
+    # which repeats the first entry.
+    for j, p in enumerate(paras):
+        if norm(p.text).rstrip(":").lower() in toc_words:
+            st.toc_title = p.idx
+            entries = []
+            first = None
+            for q in paras[j + 1 :]:
+                t = norm(q.text)
+                if first is not None and t == first:
+                    break
+                if first is None:
+                    first = t
+                entries.append(q.idx)
+                if len(entries) > 400:
+                    break
+            st.toc_entries = entries
+            break
+    skip = set(st.title_lines) | set(st.toc_entries) | {st.toc_title}
+
+    front = True
+    for p in paras:
+        if p.idx in skip:
+            continue
+        t = norm(p.text)
+        cap = None
+        for kind, rx in caps.items():
+            m = rx.match(t)
+            if m and len(t) <= 300:
+                cap = Caption(p.idx, kind, m.group("label"), m.group("num"), m.group("text"))
+                break
+        if cap:
+            st.captions.append(cap)
+            continue
+        if _is_source_line(t, labels, p, st):
+            st.source_lines.append(p.idx)
+            continue
+        kind, how, reason = _classify(p, b, front)
+        key = keys.get(p.idx, t)
+        if key in answers and answers[key] in KINDS:
+            kind, how, reason = answers[key], "answered", ""
+        if kind == "text":
+            if front and p.bold and len(t) <= 100:
+                st.front_labels.append(p.idx)
+            continue
+        # The front matter ends at the first certain chapter, or at the first
+        # part after the typed table of contents.
+        chapter_starts = kind == "chapter" and how != "uncertain"
+        part_starts = kind == "part" and st.toc_title is not None and p.idx > st.toc_title
+        if front and (chapter_starts or part_starts):
+            front = False
+            st.first_chapter = p.idx
+        st.headings.append(Heading(p.idx, t, kind, how, reason, key, p.size, p.bold))
+    return st

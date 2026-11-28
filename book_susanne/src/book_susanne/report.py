@@ -1,0 +1,427 @@
+"""The report (PRD F9): one readable PDF per delivery, in English (I10).
+
+This module renders the analysis part. Page 1 is the overview — what was
+done, what needs a decision, the key numbers — and the details follow.
+`render_html` is pure; `write_pdf` prints it with Chromium (Playwright).
+"""
+
+from __future__ import annotations
+
+import re
+from html import escape
+from pathlib import Path
+from typing import Any
+
+KIND_NAME = {
+    "chapter": "Chapter",
+    "part": "Part (chapter level)",
+    "subchapter": "Subchapter",
+    "subheading": "Subheading",
+}
+HOW_NAME = {
+    "rule": "by rule",
+    "answered": "answered by you",
+    "uncertain": "uncertain — please answer",
+}
+
+CSS = """
+@page { size: A4; margin: 18mm 16mm 18mm 16mm; }
+* { box-sizing: border-box; }
+body { font-family: "Source Sans Pro", "Source Sans 3", Helvetica, Arial, sans-serif;
+       color: #1d2433; font-size: 10.5pt; line-height: 1.4; margin: 0; }
+h1 { font-size: 21pt; margin: 0 0 2mm; }
+h2 { font-size: 14pt; margin: 9mm 0 2.5mm; padding-bottom: 1.5mm; border-bottom: 1.5px solid #d7dbe3;
+     break-after: avoid; }
+h3 { font-size: 11.5pt; margin: 5mm 0 1.5mm; break-after: avoid; }
+.sub { color: #5b6476; margin: 0 0 6mm; }
+.box { border: 1px solid #d7dbe3; border-radius: 6px; padding: 3.5mm 4.5mm; margin: 0 0 4mm;
+       break-inside: avoid; }
+.box.decide { border-color: #e2b13c; background: #fff9ea; }
+.box.ok { border-color: #8cc49a; background: #f1faf3; }
+.box h3 { margin-top: 0; }
+ul { margin: 1mm 0 0 0; padding-left: 5mm; }
+li { margin: 0.6mm 0; }
+table { border-collapse: collapse; width: 100%; font-size: 9pt; margin: 1.5mm 0 3mm; }
+th, td { border-bottom: 1px solid #e4e7ee; padding: 1.2mm 1.6mm; text-align: left; vertical-align: top; }
+th { background: #f3f5f9; font-weight: 600; }
+tr { break-inside: avoid; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+.grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2.5mm; margin: 2mm 0 4mm; }
+.stat { border: 1px solid #e4e7ee; border-radius: 6px; padding: 2.5mm 3mm; }
+.stat b { display: block; font-size: 15pt; }
+.stat span { color: #5b6476; font-size: 8.5pt; }
+.tag { display: inline-block; border-radius: 3px; padding: 0 1.5mm; font-size: 8pt; font-weight: 600; }
+.tag.rule { background: #e6f2ea; color: #23633a; }
+.tag.answered { background: #e7eefb; color: #24478f; }
+.tag.uncertain { background: #fff0cc; color: #7a5600; }
+.tag.low { background: #fde8e4; color: #8f2a17; }
+.tag.okk { background: #e6f2ea; color: #23633a; }
+.muted { color: #5b6476; }
+.lvl2 { padding-left: 5mm; }
+.lvl3 { padding-left: 10mm; }
+.small { font-size: 8.5pt; }
+.pb { break-before: page; }
+"""
+
+
+def _e(x: Any) -> str:
+    return escape(str(x))
+
+
+def _decisions(a: dict[str, Any]) -> list[str]:
+    p, c = a["prepare"], a["counts"]
+    out = []
+    n_unc = len(a["structure"]["uncertain"])
+    if n_unc:
+        out.append(
+            f"<b>{n_unc} lines</b> could be headings or normal text — the tool asks instead "
+            "of guessing. Please answer in <i>Headings → Questions</i>."
+        )
+    third = [h for h in a["structure"]["headings"] if re.match(r"^\d+\.\d+\.\d+", h["text"])]
+    if third:
+        out.append(
+            f"<b>{len(third)} headings use a third numbering level</b> (e.g. "
+            f"“{_e(third[0]['text'][:40])}…”). The specs name chapters (1) and subchapters "
+            "(1.1) only — how should these look, and do they go in the table of contents?"
+        )
+    if c["tables"] and p["tables_without_caption"]:
+        out.append(
+            f"<b>{p['tables_without_caption']} of {c['tables']} tables have no title.</b> "
+            "A list of tables needs titles, and the brief allows no new caption text — "
+            "should titles be added to the manuscript?"
+        )
+    if p["figures_without_caption"]:
+        out.append(
+            f"<b>{len(p['figures_without_caption'])} images have no caption</b>, so they "
+            "won't be numbered or appear in the list of figures. See <i>Images</i>."
+        )
+    low = [i for i in a["images"] if i["status"] == "low"]
+    if low:
+        out.append(
+            f"<b>{len(low)} images are below {a['min_image_dpi']} dpi</b> at their print size — "
+            "better files are needed for sharp print. See <i>Images</i>."
+        )
+    return out
+
+
+def _overview(a: dict[str, Any]) -> str:
+    c, pg = a["counts"], a["pages"]
+    m = pg["kdp_inside_margin"]
+    decisions = _decisions(a)
+    info = []
+    t = a["typed_toc"]
+    if t.get("present"):
+        diff = len(t["wording_differs"]) + len(t["no_heading_found"]) + len(t["heading_not_listed"])
+        info.append(
+            f"The typed table of contents differs from the headings in {diff} places; "
+            "the automatic table of contents replaces it (agreed, Q6). See "
+            "<i>Typed table of contents</i>."
+        )
+    other = a["prepare"]["language_tags"]["other"]
+    if other:
+        tags = ", ".join(f"{_e(k)} × {v}" for k, v in other.items())
+        info.append(
+            f"Some text is tagged with another language ({tags}); it will be set to the "
+            "book's language, so hyphenation works."
+        )
+    if a["prepare"]["empty_paragraphs"]:
+        info.append(
+            f"{a['prepare']['empty_paragraphs']} empty paragraphs are used as spacing; "
+            "the styles take over their job."
+        )
+    stats = [
+        (f"{c['words']:,}".replace(",", "."), "words"),
+        (c["chapters"], "chapters"),
+        (c["subchapters"], "numbered subchapters"),
+        (c["subheadings"], "subheadings"),
+        (c["images"], "images"),
+        (c["tables"], "tables"),
+        (c["footnotes"], "footnotes"),
+        (f"{pg['low']}–{pg['high']}", "estimated pages (print)"),
+    ]
+    grid = "".join(f'<div class="stat"><b>{_e(v)}</b><span>{_e(k)}</span></div>' for v, k in stats)
+    dec = (
+        ("<ul>" + "".join(f"<li>{d}</li>" for d in decisions) + "</ul>")
+        if decisions
+        else "<p>Nothing — the structure is clear.</p>"
+    )
+    margin = (
+        f"KDP's minimum inside margin for up to {m['pages']} pages is {m['minimum_cm']} cm; "
+        f"the book uses {m['inside_cm']} cm — " + ("fine." if m["ok"] else "<b>too small</b>.")
+    )
+    return f"""
+<div class="box"><h3>What was done</h3>
+<p>The manuscript <b>{_e(a["manuscript"]["file"])}</b> was analysed. Nothing has been formatted
+yet (to-do 1: “Nog niets opmaken”). The text is not judged in any way — only its technical
+structure and formatting (brief §2).</p></div>
+<div class="box decide"><h3>What needs a decision</h3>{dec}</div>
+<div class="grid">{grid}</div>
+<div class="box"><h3>Good to know</h3><ul>{"".join(f"<li>{i}</li>" for i in info)}
+<li>{margin}</li></ul></div>
+<div class="box"><h3>Files</h3><ul><li>This report (PDF).</li>
+<li><span class="muted">analysis.json — the same findings for the tool's next steps.</span></li></ul>
+<p class="small muted">Checks on the formatted files start with the structure preview; this round
+formats nothing, so there is nothing to compare yet.</p></div>
+"""
+
+
+def _headings(a: dict[str, Any]) -> str:
+    unc = a["structure"]["uncertain"]
+    q = ""
+    if unc:
+        rows = "".join(
+            f"<tr><td class='num'>{n + 1}</td><td>{_e(h['text'])}</td><td class='small'>"
+            f"{_e(h['reason'])}</td><td class='small'>{KIND_NAME[h['kind']]}?</td></tr>"
+            for n, h in enumerate(unc)
+        )
+        q = (
+            f"<h3>Questions — {len(unc)} lines</h3><p class='small'>For each line: chapter, part, "
+            "subchapter, subheading, or normal text? The answer is saved with the book, so the "
+            "next run asks nothing new.</p><table><tr><th class='num'>#</th><th>Line</th>"
+            f"<th>Why the tool isn't sure</th><th>Best guess</th></tr>{rows}</table>"
+        )
+    rows = "".join(
+        f"<tr><td class='lvl{h['level']}'>{_e(h['text'])}</td><td>{KIND_NAME[h['kind']]}</td>"
+        f"<td class='num'>{h['size']:g} pt</td>"
+        f"<td><span class='tag {h['how']}'>{HOW_NAME[h['how']]}</span></td></tr>"
+        for h in a["structure"]["headings"]
+    )
+    c = a["counts"]
+    return f"""
+<h2 class="pb">Headings</h2>
+<p>The manuscript has no Word heading styles; sizes and bold were set by hand. The tool
+recognised the structure by rules (relative to the body text, {a["structure"]["body_size"]:g} pt):
+{c["chapters"]} chapters, {c["parts"]} parts at chapter level, {c["subchapters"]} numbered
+subchapters and {c["subheadings"]} subheadings. Every heading shows how it was decided.</p>
+{q}
+<h3>All headings</h3>
+<table><tr><th>Heading</th><th>Kind</th><th class="num">Size now</th><th>Decided</th></tr>{rows}</table>
+"""
+
+
+def _toc(a: dict[str, Any]) -> str:
+    t = a["typed_toc"]
+    if not t.get("present"):
+        return "<h2>Typed table of contents</h2><p>None found.</p>"
+
+    def lst(items: list[Any], fmt: Any) -> str:
+        return (
+            "<ul>" + "".join(f"<li>{fmt(i)}</li>" for i in items) + "</ul>"
+            if items
+            else "<p class='muted'>None.</p>"
+        )
+
+    return f"""
+<h2>Typed table of contents</h2>
+<p>The manuscript has a typed table of contents with {t["entries"]} entries. Compared with the
+headings, character for character: {t["same"]} are the same; the order is
+{"the same" if t["order_ok"] else "<b>different</b>"}. It is replaced by the automatic table of
+contents (agreed, Q6); the differences show where the typed list was out of date.</p>
+<h3>Worded differently ({len(t["wording_differs"])})</h3>
+{lst(t["wording_differs"], lambda d: f"typed: “{_e(d['typed'])}”<br><span class='muted'>heading: “{_e(d['heading'])}”</span>")}
+<h3>In the typed list, but no such heading ({len(t["no_heading_found"])})</h3>
+{lst(t["no_heading_found"], lambda x: f"“{_e(x)}”")}
+<h3>Heading not in the typed list ({len(t["heading_not_listed"])})</h3>
+{lst(t["heading_not_listed"], lambda x: f"“{_e(x)}”")}
+"""
+
+
+def _images(a: dict[str, Any]) -> str:
+    rows = []
+    for i in a["images"]:
+        tag = {"ok": "okk", "low": "low"}.get(i["status"], "rule")
+        rows.append(
+            f"<tr><td class='num'>{i['n']}</td><td>{_e(i['caption'] or '— no caption')}</td>"
+            f"<td class='small'>{_e(i['where'])}</td><td>{_e(i['format'])}</td>"
+            f"<td class='num'>{'×'.join(map(str, i['px'])) if i['px'] else '—'}</td>"
+            f"<td class='num'>{i['placed_cm'][0]:.1f} → {i['final_cm'][0]:.1f} cm</td>"
+            f"<td><span class='tag {tag}'>{_e(i['dpi'] or '—')} dpi</span></td>"
+            f"<td class='small'>{_e(i['advice'])}</td></tr>"
+        )
+    wide = sum(1 for i in a["images"] if i["wider_than_text"])
+    return f"""
+<h2 class="pb">Images</h2>
+<p>{len(a["images"])} images. Resolution is measured at the size the image gets in the book
+(at most the text width). Below 300 dpi print can look soft. {wide} images are wider than the
+text area and are scaled down in proportion — never stretched or enlarged.</p>
+<div class="box"><h3>For every new image file</h3><ul>
+<li>Charts and diagrams: a vector file (PDF, SVG or EMF) stays sharp at any size; otherwise PNG
+at the pixel width named in the table.</li>
+<li>Photos: JPEG at high quality.</li>
+<li>Text inside charts in Source Sans Pro, so it matches the book.</li>
+<li>Same content as now — a new file only replaces the picture, never changes its caption or
+number.</li></ul></div>
+<table><tr><th class="num">#</th><th>Caption</th><th>Where</th><th>Format</th><th class="num">Pixels</th>
+<th class="num">Width now → in book</th><th>Resolution</th><th>Advice</th></tr>{"".join(rows)}</table>
+"""
+
+
+def _tables(a: dict[str, Any]) -> str:
+    rows = "".join(
+        f"<tr><td class='num'>{t['n']}</td><td>{_e(t['caption'] or '— no title')}</td>"
+        f"<td class='small'>{_e(t['where'])}</td><td class='num'>{t['rows']} × {t['cols']}</td>"
+        f"<td class='num'>{_e(t['width_cm'] or '—')} cm</td>"
+        f"<td>{'yes' if t['merged_cells'] else 'no'}</td></tr>"
+        for t in a["tables"]
+    )
+    return f"""
+<h2>Tables</h2>
+<p>All tables stay editable Word tables; they get the agreed table style (all lines, bold
+header row, 9 pt).</p>
+<table><tr><th class="num">#</th><th>Title</th><th>Where</th><th class="num">Rows × columns</th>
+<th class="num">Width</th><th>Merged cells</th></tr>{rows}</table>
+"""
+
+
+def _prepare(a: dict[str, Any]) -> str:
+    p = a["prepare"]
+    objs = ", ".join(f"{k}: {v}" for k, v in p["objects"].items()) or "none"
+    lb = p["line_breaks"]
+    where = "".join(f"<li class='small'>{_e(w)}</li>" for w in lb["where"])
+    items = [
+        f"<b>{p['empty_paragraphs']}</b> empty paragraphs used as spacing — removed; the styles' spacing takes over.",
+        f"<b>{lb['count']}</b> manual line breaks in {lb['paragraphs']} paragraphs — kept in print"
+        " (they can be deliberate); turned into paragraph breaks in the e-book.",
+        f"<b>{p['page_breaks']}</b> manual page breaks — replaced by the agreed rule (each chapter on a new page).",
+        f"Language tags: {_e(p['language_tags']['all'] or 'none')} — the book's language is "
+        f"{_e(p['language_tags']['book'])}.",
+        f"Hidden text: {p['hidden_characters']} characters · tracked changes: {p['tracked_changes']}"
+        f" · comments: {p['comments']}.",
+        f"Other objects: {_e(objs)} — kept as they are.",
+        f"Images floating in the text: {p['floating_images']} · only linked, not stored: {p['linked_images']}.",
+    ]
+    return f"""
+<h2 class="pb">What to prepare first</h2>
+<ul>{"".join(f"<li>{i}</li>" for i in items)}</ul>
+<h3>Where the manual line breaks are (first {len(lb["where"])})</h3><ul>{where}</ul>
+"""
+
+
+def _inconsistencies(a: dict[str, Any]) -> str:
+    blocks = []
+    for item in a["inconsistencies"]:
+        vs = item["variants"]
+
+        def look(v: dict[str, Any]) -> str:
+            lk = v["look"]
+            bits = [f"{lk['size']:g} pt" if lk.get("size") else ""]
+            if lk.get("bold") is not None:
+                bits.append("bold" if lk["bold"] else "not bold")
+            if lk.get("italic"):
+                bits.append("italic")
+            if lk.get("font"):
+                bits.append(str(lk["font"]))
+            if lk.get("align"):
+                bits.append(f"aligned {lk['align']}")
+            return ", ".join(b for b in bits if b)
+
+        rows = "".join(
+            f"<tr><td>{_e(look(v))}</td><td class='num'>{v['count']}</td><td class='small'>"
+            + ("<i>most common</i>" if n == 0 else "<br>".join(_e(w) for w in v["where"][:4]))
+            + "</td></tr>"
+            for n, v in enumerate(vs[:8])
+        )
+        more = (
+            f"<p class='small muted'>… and {len(vs) - 8} more variations.</p>"
+            if len(vs) > 8
+            else ""
+        )
+        flag = (
+            "<p class='small'><span class='tag uncertain'>bold/italic differ</span> bold and "
+            "italic are protected — these are not changed without your answer.</p>"
+            if item["emphasis_differs"]
+            else ""
+        )
+        blocks.append(
+            f"<h3>{_e(item['element'])}</h3>{flag}<table><tr><th>Looks like</th>"
+            f"<th class='num'>Count</th><th>Where</th></tr>{rows}</table>{more}"
+        )
+    return f"""
+<h2 class="pb">Formatting inconsistencies</h2>
+<p>Elements of the same kind that look different now. This is about formatting only — the
+styles make them uniform. Differences in the text itself are never reported (brief §2).</p>
+{"".join(blocks) or "<p>None.</p>"}
+"""
+
+
+def _rest(a: dict[str, Any]) -> str:
+    pg, g = a["pages"], a["glyphs"]
+    fonts = ", ".join(
+        f"{_e(k)} ({v:,} characters)".replace(",", ".")
+        for k, v in list(a["fonts_used"].items())[:6]
+    )
+    if g.get("run"):
+        miss = g["missing"]
+        glyph = (
+            "Every character in the text exists in the font."
+            if not miss
+            else "Missing in the font: "
+            + "; ".join(f"{k}: {', '.join(v)}" for k, v in miss.items())
+        )
+        if g.get("symbol_characters"):
+            glyph += (
+                f" Symbol characters ({', '.join(g['symbol_characters'])}) keep their own "
+                "symbol font."
+            )
+    else:
+        glyph = f"Not run: {_e(g.get('why'))}."
+    body = a["proposals"]["body"]
+    variants = ", ".join(f"{s:g} pt / {line:g} pt" for s, line in a["proposals"]["body_variants"])
+    return f"""
+<h2>Fonts and characters</h2>
+<p>Fonts used now: {fonts}. Everything becomes Source Sans Pro; equations and symbol
+characters keep their own font.</p><p>{glyph}</p>
+<h2>Page count</h2>
+<p>Estimated {pg["pages"]} pages per print version (range {pg["low"]}–{pg["high"]}), with about
+{pg["chars_per_line"]} characters per line and {pg["lines_per_page"]} lines per page. This is a
+model, not a rendering: the exact count comes with the structure preview.</p>
+<h2>Body text</h2>
+<p>Proposal: {body["size_pt"]:g} pt, exactly {body["line_pt"]:g} pt from line to line,
+{_e(body["align"])}, automatic hyphenation in the book's language. The sample pages show three
+versions side by side: {variants}.</p>
+<h2>Settings and tool version</h2>
+<table>
+<tr><th>Tool</th><td>{_e(a["tool"]["name"])} {_e(a["tool"]["version"])}, {_e(a["tool"]["date"])}</td></tr>
+<tr><th>Profile</th><td>{_e(a["layout"]["profile"])}, language {_e(a["layout"]["language"])}</td></tr>
+<tr><th>Manuscript</th><td>{_e(a["manuscript"]["file"])}<br><span class="small muted">SHA-256
+{_e(a["manuscript"]["sha256"])} — unchanged after this run</span></td></tr>
+</table>
+"""
+
+
+def render_html(a: dict[str, Any], round_name: str) -> str:
+    title = (
+        a["structure"]["title_lines"][0]
+        if a["structure"]["title_lines"]
+        else a["manuscript"]["file"]
+    )
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>Layout analysis — {_e(title)}</title><style>{CSS}</style></head><body>
+<h1>Layout analysis</h1>
+<p class="sub">{_e(title)} · {_e(round_name)} · {_e(a["tool"]["date"][:10])}</p>
+{_overview(a)}{_headings(a)}{_toc(a)}{_images(a)}{_tables(a)}{_prepare(a)}{_inconsistencies(a)}{_rest(a)}
+</body></html>"""
+
+
+def write_pdf(html: str, output_path: Path) -> None:
+    """Print the HTML to an A4 PDF with Chromium, page numbers in the footer."""
+    from playwright.sync_api import sync_playwright
+
+    footer = (
+        "<div style='font-size:8px;width:100%;text-align:center;color:#5b6476'>"
+        "<span class='pageNumber'></span> / <span class='totalPages'></span></div>"
+    )
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page()
+        page.set_content(html, wait_until="load")
+        page.pdf(
+            path=str(output_path),
+            format="A4",
+            print_background=True,
+            display_header_footer=True,
+            header_template="<div></div>",
+            footer_template=footer,
+            margin={"top": "18mm", "bottom": "18mm", "left": "16mm", "right": "16mm"},
+        )
+        browser.close()

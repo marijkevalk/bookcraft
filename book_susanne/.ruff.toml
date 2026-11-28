@@ -1,0 +1,12 @@
+target-version = "py312"
+line-length = 100
+
+[lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+# Typographic characters (– „ “ ×) are deliberate in user-facing text.
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[lint.per-file-ignores]
+# report.py holds the HTML/CSS template; long lines there are expected.
+"src/book_susanne/report.py" = ["E501"]
+"tests/**" = ["E501"]
