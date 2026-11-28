@@ -176,20 +176,27 @@ def _friendly_error(exc: Exception) -> str:
     msg = str(exc)
     low = msg.lower()
     if "no gemini api key" in low:
-        return ("No Gemini API key yet. Paste your free key from "
-                "aistudio.google.com/apikey in step 1.")
+        return (
+            "No Gemini API key yet. Paste your free key from "
+            "aistudio.google.com/apikey in step 1."
+        )
     if "http 400" in low or "http 403" in low or "api key" in low:
-        return ("Gemini rejected the request — usually a wrong or expired API "
-                "key. Double-check the key you pasted in step 1.")
+        return (
+            "Gemini rejected the request — usually a wrong or expired API "
+            "key. Double-check the key you pasted in step 1."
+        )
     if "could not reach" in low:
-        return ("Couldn't reach Gemini. Check your internet connection and try "
-                "again.")
+        return "Couldn't reach Gemini. Check your internet connection and try again."
     if "no chapters detected" in low:
-        return ("No chapters were found in that manuscript. Make sure chapter "
-                "headings (e.g. 'Chapter 1' / 'CHAPTER ONE') are present.")
+        return (
+            "No chapters were found in that manuscript. Make sure chapter "
+            "headings (e.g. 'Chapter 1' / 'CHAPTER ONE') are present."
+        )
     if "non-json" in low or "no usable text" in low:
-        return ("Gemini's answer couldn't be read. Please try again; if it "
-                "keeps happening, try a different model under Advanced.")
+        return (
+            "Gemini's answer couldn't be read. Please try again; if it "
+            "keeps happening, try a different model under Advanced."
+        )
     return f"Something went wrong: {msg}"
 
 
@@ -236,20 +243,30 @@ def create_app() -> Flask:
 
         api_key = (request.form.get("api_key") or "").strip() or get_saved_api_key()
         if backend == "gemini" and not api_key:
-            return page(error="Please paste your Gemini API key (step 1), "
-                              "or pick Claude / Offline as the method.")
+            return page(
+                error="Please paste your Gemini API key (step 1), "
+                "or pick Claude / Offline as the method."
+            )
 
         required = {
-            "title": "Title", "subtitle": "Subtitle", "series": "Series",
+            "title": "Title",
+            "subtitle": "Subtitle",
+            "series": "Series",
             "pen_name": "Pen name",
         }
-        missing = [label for f, label in required.items()
-                   if not (request.form.get(f) or "").strip()]
+        missing = [
+            label
+            for f, label in required.items()
+            if not (request.form.get(f) or "").strip()
+        ]
         if missing:
             return page(error="Please fill in: " + ", ".join(missing) + " (step 3).")
 
-        about = [ln.strip() for ln in (request.form.get("about") or "").splitlines()
-                 if ln.strip()]
+        about = [
+            ln.strip()
+            for ln in (request.form.get("about") or "").splitlines()
+            if ln.strip()
+        ]
         metadata = BookMetadata(
             title=request.form["title"].strip(),
             subtitle=request.form["subtitle"].strip(),
@@ -288,11 +305,13 @@ def create_app() -> Flask:
             "ebook": result.ebook_path,
             "paperback": result.paperback_path,
         }
-        return page(result={
-            "token": token,
-            "summary": result.summary,
-            "sneak": result.sneak_preview_paragraphs > 0,
-        })
+        return page(
+            result={
+                "token": token,
+                "summary": result.summary,
+                "sneak": result.sneak_preview_paragraphs > 0,
+            }
+        )
 
     @app.get("/download/<token>/<which>")
     def download(token: str, which: str) -> ResponseReturnValue:
@@ -305,12 +324,12 @@ def create_app() -> Flask:
                 for path in entry.values():
                     zf.write(path, arcname=path.name)
             buf.seek(0)
-            return send_file(buf, as_attachment=True,
-                             download_name="formatted_book.zip")
+            return send_file(
+                buf, as_attachment=True, download_name="formatted_book.zip"
+            )
         chosen = entry.get("ebook" if which == "ebook" else "paperback")
         if chosen is None:
             abort(404)
-        return send_file(str(chosen), as_attachment=True,
-                         download_name=chosen.name)
+        return send_file(str(chosen), as_attachment=True, download_name=chosen.name)
 
     return app

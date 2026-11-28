@@ -276,8 +276,7 @@ def _format_chapter_section(c: ChapterCheck) -> list[str]:
         "",
     ]
     header = (
-        f"{'para':>5}  {'src_chars':>10}  {'out_chars':>10}  "
-        f"{'text':>6}  {'italic':>7}"
+        f"{'para':>5}  {'src_chars':>10}  {'out_chars':>10}  {'text':>6}  {'italic':>7}"
     )
     lines.append(header)
     lines.append("-" * 78)
@@ -295,9 +294,7 @@ def _format_chapter_section(c: ChapterCheck) -> list[str]:
             f"{c.source_para_count} source vs {c.output_para_count} output"
         )
 
-    mismatches = [
-        p for p in c.paragraphs if not p.text_match or not p.italic_match
-    ]
+    mismatches = [p for p in c.paragraphs if not p.text_match or not p.italic_match]
     if mismatches:
         lines.append("")
         lines.append("Mismatch details for this chapter:")
@@ -305,12 +302,10 @@ def _format_chapter_section(c: ChapterCheck) -> list[str]:
             lines.append(f"\n  Para {p.index}:")
             if not p.text_match:
                 lines.append(
-                    f"    TEXT source ({p.source_chars} chars): "
-                    f"{p.source_text!r}"
+                    f"    TEXT source ({p.source_chars} chars): {p.source_text!r}"
                 )
                 lines.append(
-                    f"    TEXT output ({p.output_chars} chars): "
-                    f"{p.output_text!r}"
+                    f"    TEXT output ({p.output_chars} chars): {p.output_text!r}"
                 )
                 for i, (cs, co) in enumerate(
                     zip(p.source_text, p.output_text, strict=False)
@@ -323,18 +318,12 @@ def _format_chapter_section(c: ChapterCheck) -> list[str]:
                         )
                         break
             if not p.italic_match:
-                lines.append(
-                    f"    ITALIC source: {p.source_italic_marked!r}"
-                )
-                lines.append(
-                    f"    ITALIC output: {p.output_italic_marked!r}"
-                )
+                lines.append(f"    ITALIC source: {p.source_italic_marked!r}")
+                lines.append(f"    ITALIC output: {p.output_italic_marked!r}")
     return lines
 
 
-def format_report(
-    result: VerifyResult, *, source_path: Path, output_path: Path
-) -> str:
+def format_report(result: VerifyResult, *, source_path: Path, output_path: Path) -> str:
     lines: list[str] = []
     bar = "=" * 78
     lines.append(bar)
@@ -343,31 +332,19 @@ def format_report(
     lines.append(f"source: {source_path}")
     lines.append(f"output: {output_path}")
     lines.append("")
-    lines.append(
-        "Body paragraphs are detected in the source via the AI chapter"
-    )
-    lines.append(
-        "detector (chapter title lines and POV-marker lines are excluded)."
-    )
-    lines.append(
-        "The output's body paragraphs are those styled CSP - Chapter Body"
-    )
+    lines.append("Body paragraphs are detected in the source via the AI chapter")
+    lines.append("detector (chapter title lines and POV-marker lines are excluded).")
+    lines.append("The output's body paragraphs are those styled CSP - Chapter Body")
     lines.append("Text or its First Paragraph variant.")
     lines.append("")
     lines.append("Per-paragraph columns (one row per body paragraph):")
-    lines.append(
-        "  para        - body paragraph index within the chapter (0 = first)"
-    )
+    lines.append("  para        - body paragraph index within the chapter (0 = first)")
     lines.append("  src_chars   - number of characters in the source paragraph")
     lines.append(
         "  out_chars   - number of characters in the rendered output paragraph"
     )
-    lines.append(
-        "  text        - OK if text content matches verbatim, DIFF otherwise"
-    )
-    lines.append(
-        "  italic      - OK if italic-run positions match, DIFF otherwise"
-    )
+    lines.append("  text        - OK if text content matches verbatim, DIFF otherwise")
+    lines.append("  italic      - OK if italic-run positions match, DIFF otherwise")
     lines.append("")
     lines.append(bar)
     lines.append("OVERALL SUMMARY")
@@ -385,12 +362,10 @@ def format_report(
         f"{result.total_output_chars:,} output"
     )
     lines.append(
-        f"Text mismatches:   {result.text_mismatches} / "
-        f"{len(result.all_paragraphs)}"
+        f"Text mismatches:   {result.text_mismatches} / {len(result.all_paragraphs)}"
     )
     lines.append(
-        f"Italic mismatches: {result.italic_mismatches} / "
-        f"{len(result.all_paragraphs)}"
+        f"Italic mismatches: {result.italic_mismatches} / {len(result.all_paragraphs)}"
     )
     if result.all_clear:
         verdict = "✓ ALL CLEAR"

@@ -71,12 +71,28 @@ _GEMINI_URL = (
 
 _ONES = ["", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE"]
 _TEENS = [
-    "TEN", "ELEVEN", "TWELVE", "THIRTEEN", "FOURTEEN", "FIFTEEN",
-    "SIXTEEN", "SEVENTEEN", "EIGHTEEN", "NINETEEN",
+    "TEN",
+    "ELEVEN",
+    "TWELVE",
+    "THIRTEEN",
+    "FOURTEEN",
+    "FIFTEEN",
+    "SIXTEEN",
+    "SEVENTEEN",
+    "EIGHTEEN",
+    "NINETEEN",
 ]
 _TENS = [
-    "", "", "TWENTY", "THIRTY", "FORTY", "FIFTY",
-    "SIXTY", "SEVENTY", "EIGHTY", "NINETY",
+    "",
+    "",
+    "TWENTY",
+    "THIRTY",
+    "FORTY",
+    "FIFTY",
+    "SIXTY",
+    "SEVENTY",
+    "EIGHTY",
+    "NINETY",
 ]
 
 
@@ -206,7 +222,9 @@ def _call_claude_cli(
     binary = shutil.which(claude_bin) or claude_bin
     prompt = _PROMPT_TEMPLATE.format(candidates=_format_candidates(candidates))
 
-    logger.info("Sending %d candidates to Claude (timeout %ds)", len(candidates), timeout)
+    logger.info(
+        "Sending %d candidates to Claude (timeout %ds)", len(candidates), timeout
+    )
     logger.debug("Full prompt sent to Claude:\n%s", prompt)
 
     # Pass prompt via stdin to avoid MAX_ARG_STRLEN (128 KB) OS limit.
@@ -229,7 +247,9 @@ def _call_claude_cli(
     except subprocess.CalledProcessError as e:
         logger.error(
             "claude CLI failed (exit %d)\nstdout: %s\nstderr: %s",
-            e.returncode, e.stdout, e.stderr,
+            e.returncode,
+            e.stdout,
+            e.stderr,
         )
         raise RuntimeError(
             f"claude CLI failed (exit {e.returncode}):\n"
@@ -264,7 +284,9 @@ def _call_gemini(
     prompt = _PROMPT_TEMPLATE.format(candidates=_format_candidates(candidates))
     logger.info(
         "Sending %d candidates to Gemini model %s (timeout %ds)",
-        len(candidates), model, timeout,
+        len(candidates),
+        model,
+        timeout,
     )
     logger.debug("Full prompt sent to Gemini:\n%s", prompt)
 
@@ -401,7 +423,13 @@ def _build_chapters(
 
         number = i + 1
         title = f"CHAPTER {number_to_words(number)}"
-        logger.debug("Built chapter %d: %r (pov=%r, body_paragraphs=%d)", number, title, pov, len(body))
+        logger.debug(
+            "Built chapter %d: %r (pov=%r, body_paragraphs=%d)",
+            number,
+            title,
+            pov,
+            len(body),
+        )
         result.append(Chapter(number=number, title=title, pov=pov, body=body))
 
     logger.info("Total chapters built: %d", len(result))
@@ -446,9 +474,7 @@ def detect_chapters_ai(
             timeout=timeout,
         )
     else:  # "claude"
-        chapters = _call_claude_cli(
-            candidates, claude_bin=claude_bin, timeout=timeout
-        )
+        chapters = _call_claude_cli(candidates, claude_bin=claude_bin, timeout=timeout)
     return _build_chapters(doc, chapters)
 
 
@@ -508,7 +534,7 @@ def detect_sneak_preview(doc: Document) -> list[RichText]:
     if sneak_idx is None:
         return []
     result: list[RichText] = []
-    for p in paragraphs[sneak_idx + 1:]:
+    for p in paragraphs[sneak_idx + 1 :]:
         if not p.text.strip():
             continue
         result.append(_body_paragraph_to_rich(p))

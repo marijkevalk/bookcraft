@@ -38,9 +38,7 @@ class FormatResult:
 
     @property
     def summary(self) -> str:
-        return (
-            f"{self.chapter_count} chapters: " + ", ".join(self.chapter_titles)
-        )
+        return f"{self.chapter_count} chapters: " + ", ".join(self.chapter_titles)
 
 
 def bundled_template_path() -> Path:
@@ -94,11 +92,17 @@ def format_book(
         build_docxtpl_template(template, ebook_tpl, ebook=True)
         build_docxtpl_template(template, pb_tpl, ebook=False)
         render(
-            ebook_tpl, metadata, chapters, output_path,
+            ebook_tpl,
+            metadata,
+            chapters,
+            output_path,
             sneak_preview_body=sneak_preview,
         )
         render(
-            pb_tpl, metadata, chapters, paperback_path,
+            pb_tpl,
+            metadata,
+            chapters,
+            paperback_path,
             sneak_preview_body=sneak_preview,
         )
 

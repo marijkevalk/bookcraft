@@ -16,7 +16,9 @@ def _analysis() -> Analysis:
         synthesis=Synthesis("revise", 60, "s", "o"),
         chapters=(
             ChapterAnalysis(
-                1, "C", (Finding("Pacing", "high", "slow", "cold wind", "trim", "ch.1"),)
+                1,
+                "C",
+                (Finding("Pacing", "high", "slow", "cold wind", "trim", "ch.1"),),
             ),
         ),
         metrics=compute_metrics(["cold wind here."]),

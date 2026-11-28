@@ -2,36 +2,23 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
-    branches: [main]
+    branches: [master]
 
-defaults:
-  run:
-    working-directory: romans
-
+# One job per app folder; each folder is its own uv project.
+# book_susanne/ and web/ get their jobs once they have code.
 jobs:
-  lint:
+  romans:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: romans
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v4
       - run: uv sync
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-
-  typecheck:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v4
-      - run: uv sync
       - run: uv run mypy src/
-
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v4
-      - run: uv sync
-      - run: uv run pytest --cov=book_formatter -v
+      - run: uv run pytest -v

@@ -419,11 +419,19 @@ def scorecard() -> None:
 
 
 @cli.command()
-@click.option("--host", default="127.0.0.1", show_default=True,
-              help="Interface to bind. Keep 127.0.0.1 so it stays on this computer.")
+@click.option(
+    "--host",
+    default="127.0.0.1",
+    show_default=True,
+    help="Interface to bind. Keep 127.0.0.1 so it stays on this computer.",
+)
 @click.option("--port", default=8765, show_default=True, help="Port to serve on.")
-@click.option("--no-browser", is_flag=True, default=False,
-              help="Do not open a browser automatically.")
+@click.option(
+    "--no-browser",
+    is_flag=True,
+    default=False,
+    help="Do not open a browser automatically.",
+)
 def serve(host: str, port: int, no_browser: bool) -> None:
     """Start the local web UI and open it in your browser.
 

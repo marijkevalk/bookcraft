@@ -52,8 +52,13 @@ def fetch_reviews(asin: str, max_pages: int = 5) -> list[Review]:
                 break
 
             # Check for CAPTCHA / bot wall
-            if "Type the characters" in page.content() or "robot" in page.content().lower():
-                logger.warning("Bot detection triggered on page %d — stopping", page_num)
+            if (
+                "Type the characters" in page.content()
+                or "robot" in page.content().lower()
+            ):
+                logger.warning(
+                    "Bot detection triggered on page %d — stopping", page_num
+                )
                 break
 
             page_reviews = _parse_reviews(page.content())
@@ -62,7 +67,12 @@ def fetch_reviews(asin: str, max_pages: int = 5) -> list[Review]:
                 break
 
             reviews.extend(page_reviews)
-            logger.info("Page %d: found %d reviews (total %d)", page_num, len(page_reviews), len(reviews))
+            logger.info(
+                "Page %d: found %d reviews (total %d)",
+                page_num,
+                len(page_reviews),
+                len(reviews),
+            )
 
             if page_num < max_pages:
                 time.sleep(1.5)
@@ -74,7 +84,6 @@ def fetch_reviews(asin: str, max_pages: int = 5) -> list[Review]:
 
 def _parse_reviews(html: str) -> list[Review]:
     """Parse review blocks from Amazon HTML."""
-    from playwright.sync_api import sync_playwright
 
     # Use regex on the raw HTML — avoids a second browser pass
     reviews: list[Review] = []
@@ -88,19 +97,33 @@ def _parse_reviews(html: str) -> list[Review]:
 
     for block in blocks:
         stars = _extract_stars(block)
-        title = _extract_text(block, r'data-hook="review-title"[^>]*>.*?<span[^>]*>(.*?)</span>', strip_html=True)
-        body = _extract_text(block, r'data-hook="review-body"[^>]*>.*?<span[^>]*>(.*?)</span>', strip_html=True)
-        date = _extract_text(block, r'data-hook="review-date"[^>]*>(.*?)</span>', strip_html=True)
+        title = _extract_text(
+            block,
+            r'data-hook="review-title"[^>]*>.*?<span[^>]*>(.*?)</span>',
+            strip_html=True,
+        )
+        body = _extract_text(
+            block,
+            r'data-hook="review-body"[^>]*>.*?<span[^>]*>(.*?)</span>',
+            strip_html=True,
+        )
+        date = _extract_text(
+            block, r'data-hook="review-date"[^>]*>(.*?)</span>', strip_html=True
+        )
         verified = "Verified Purchase" in block
 
         if body:
-            reviews.append(Review(stars=stars, title=title, body=body, date=date, verified=verified))
+            reviews.append(
+                Review(
+                    stars=stars, title=title, body=body, date=date, verified=verified
+                )
+            )
 
     return reviews
 
 
 def _extract_stars(block: str) -> int:
-    m = re.search(r'(\d+)\.0 out of 5 stars', block)
+    m = re.search(r"(\d+)\.0 out of 5 stars", block)
     return int(m.group(1)) if m else 0
 
 

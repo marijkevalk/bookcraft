@@ -21,9 +21,7 @@ _CHAPTERS_JSON = (
 
 class _FakeGeminiResponse:
     def __init__(self, text):
-        self._payload = {
-            "candidates": [{"content": {"parts": [{"text": text}]}}]
-        }
+        self._payload = {"candidates": [{"content": {"parts": [{"text": text}]}}]}
 
     def __enter__(self):
         return self
@@ -47,7 +45,8 @@ def client(monkeypatch):
 
 def _mock_gemini_ok(monkeypatch, text=_CHAPTERS_JSON):
     monkeypatch.setattr(
-        ai_chapters.urllib.request, "urlopen",
+        ai_chapters.urllib.request,
+        "urlopen",
         lambda req, timeout=None: _FakeGeminiResponse(text),
     )
 
@@ -65,8 +64,7 @@ def _post_book(client, **overrides):
     data.update(overrides)
     with open(FIXTURES / "book_author_A.docx", "rb") as fh:
         data["manuscript"] = (fh, "book_author_A.docx")
-        return client.post("/format", data=data,
-                           content_type="multipart/form-data")
+        return client.post("/format", data=data, content_type="multipart/form-data")
 
 
 def test_index_renders(client):
@@ -92,8 +90,11 @@ def test_format_end_to_end(client, monkeypatch):
 
 
 def test_format_requires_manuscript(client):
-    resp = client.post("/format", data={"api_key": "k", "title": "t"},
-                       content_type="multipart/form-data")
+    resp = client.post(
+        "/format",
+        data={"api_key": "k", "title": "t"},
+        content_type="multipart/form-data",
+    )
     assert "choose a manuscript" in resp.get_data(as_text=True)
 
 
@@ -101,9 +102,14 @@ def test_format_requires_key(client):
     with open(FIXTURES / "book_author_A.docx", "rb") as fh:
         resp = client.post(
             "/format",
-            data={"api_key": "", "title": "t", "subtitle": "s",
-                  "series": "x", "pen_name": "p",
-                  "manuscript": (fh, "book_author_A.docx")},
+            data={
+                "api_key": "",
+                "title": "t",
+                "subtitle": "s",
+                "series": "x",
+                "pen_name": "p",
+                "manuscript": (fh, "book_author_A.docx"),
+            },
             content_type="multipart/form-data",
         )
     assert "Gemini API key" in resp.get_data(as_text=True)

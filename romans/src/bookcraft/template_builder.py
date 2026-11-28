@@ -53,8 +53,8 @@ BODY_FIRST_LINE_INDENT_TWIPS = 720
 # Match the template Normal-style spacing: 10pt after each paragraph + 1.15 line
 # spacing. The CSP body style ships with after=0 and single line which is
 # print-typography correct but visually cramps paragraphs on-screen.
-BODY_SPACE_AFTER_TWIPS = 200       # = 10pt
-BODY_LINE_SPACING_TWIPS = 276      # = 1.15 line spacing with lineRule=auto
+BODY_SPACE_AFTER_TWIPS = 200  # = 10pt
+BODY_LINE_SPACING_TWIPS = 276  # = 1.15 line spacing with lineRule=auto
 
 _FRONT_MATTER_REPLACEMENTS = {
     "Title": "{{ title }}",
@@ -158,7 +158,10 @@ def _set_chapter_title_outline_level(doc: DocxDocument) -> None:
 
 
 def _override_chapter_title_font(doc: DocxDocument) -> None:
-    """Set the CSP - Chapter Title style font to Garamond (template used Times New Roman)."""
+    """Set the CSP - Chapter Title style font to Garamond.
+
+    The source template used Times New Roman.
+    """
     style = doc.styles[CHAPTER_TITLE_STYLE]
     rPr = style.element.find(qn("w:rPr"))
     if rPr is None:
@@ -380,9 +383,7 @@ def _insert_chapter_pov(anchor: Paragraph) -> Paragraph:
     """POV: Normal style with bold + italic Garamond 14pt, justified."""
     p = anchor.insert_paragraph_before(text="{{ chapter.pov }}", style=NORMAL_STYLE)
     p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-    _apply_run_format(
-        p, font=POV_FONT, size_pt=POV_SIZE_PT, bold=True, italic=True
-    )
+    _apply_run_format(p, font=POV_FONT, size_pt=POV_SIZE_PT, bold=True, italic=True)
     return p
 
 
@@ -392,7 +393,8 @@ def _replace_toc_and_chapter_region(
     paragraphs = list(doc.paragraphs)
     first_toc_idx = next(
         (
-            i for i, p in enumerate(paragraphs)
+            i
+            for i, p in enumerate(paragraphs)
             if p.style is not None and p.style.name == TOC_STYLE
         ),
         None,
@@ -402,7 +404,8 @@ def _replace_toc_and_chapter_region(
 
     first_chapter_idx = next(
         (
-            i for i, p in enumerate(paragraphs)
+            i
+            for i, p in enumerate(paragraphs)
             if p.style is not None and p.style.name == CHAPTER_TITLE_STYLE
         ),
         None,
@@ -414,7 +417,8 @@ def _replace_toc_and_chapter_region(
 
     back_matter_idx = next(
         (
-            i for i, p in enumerate(paragraphs)
+            i
+            for i, p in enumerate(paragraphs)
             if i > first_chapter_idx
             and p.style is not None
             and p.style.name == FRONT_MATTER_BODY_STYLE
@@ -490,9 +494,12 @@ def _fix_copyright_page_break(doc: DocxDocument) -> None:
     paragraphs = doc.paragraphs
     # Find the paragraph that has a sectPr in its pPr (= title section end).
     title_sectPr_para = next(
-        (p for p in paragraphs
-         if p._element.find(qn("w:pPr")) is not None
-         and p._element.find(qn("w:pPr")).find(qn("w:sectPr")) is not None),
+        (
+            p
+            for p in paragraphs
+            if p._element.find(qn("w:pPr")) is not None
+            and p._element.find(qn("w:pPr")).find(qn("w:sectPr")) is not None
+        ),
         None,
     )
     if title_sectPr_para is None:
@@ -507,7 +514,7 @@ def _fix_copyright_page_break(doc: DocxDocument) -> None:
     # Find the copyright paragraph (first non-empty paragraph after title sectPr).
     idx = paragraphs.index(title_sectPr_para)
     copyright_para = next(
-        (p for p in paragraphs[idx + 1:] if p.text.strip()),
+        (p for p in paragraphs[idx + 1 :] if p.text.strip()),
         None,
     )
     if copyright_para is None:
@@ -521,7 +528,10 @@ def _fix_copyright_page_break(doc: DocxDocument) -> None:
 
 
 def _add_book_number_paragraph(doc: DocxDocument) -> None:
-    """Insert 'Book {{ book_number }}' centered in Garamond 11pt after the series line."""
+    """Insert 'Book {{ book_number }}' after the series line.
+
+    Centered, Garamond 11pt.
+    """
     paragraphs = list(doc.paragraphs)
     idx = next(
         (i for i, p in enumerate(paragraphs) if p.text.strip() == "{{ series }}"),
@@ -529,7 +539,8 @@ def _add_book_number_paragraph(doc: DocxDocument) -> None:
     )
     if idx is None:
         return
-    style = paragraphs[idx].style.name if paragraphs[idx].style else NORMAL_STYLE
+    src_style = paragraphs[idx].style
+    style = src_style.name if src_style is not None else NORMAL_STYLE
     if idx + 1 < len(paragraphs):
         p = paragraphs[idx + 1].insert_paragraph_before(
             text="Book {{ book_number }}", style=style
@@ -570,9 +581,7 @@ def _wrap_about_the_author_with_loop(doc: DocxDocument) -> None:
     # Insert endfor after the anchor by inserting before the next paragraph.
     # If anchor is the last paragraph, append directly to the body element.
     if idx + 1 < len(paragraphs):
-        paragraphs[idx + 1].insert_paragraph_before(
-            text="{%p endfor %}", style=style
-        )
+        paragraphs[idx + 1].insert_paragraph_before(text="{%p endfor %}", style=style)
     else:
         doc.add_paragraph("{%p endfor %}", style=style)
 
@@ -588,7 +597,8 @@ def _replace_sneak_preview_region(doc: DocxDocument) -> None:
 
     sneak_idx = next(
         (
-            i for i, p in enumerate(paragraphs)
+            i
+            for i, p in enumerate(paragraphs)
             if p.style is not None
             and p.style.name == CHAPTER_TITLE_STYLE
             and p.text.strip().upper().startswith("SNEAK")
@@ -600,7 +610,8 @@ def _replace_sneak_preview_region(doc: DocxDocument) -> None:
 
     about_idx = next(
         (
-            i for i, p in enumerate(paragraphs)
+            i
+            for i, p in enumerate(paragraphs)
             if i > sneak_idx
             and p.style is not None
             and p.style.name == CHAPTER_TITLE_STYLE
@@ -639,9 +650,9 @@ def _replace_sneak_preview_region(doc: DocxDocument) -> None:
 
 
 def _apply_paperback_page_setup(doc: DocxDocument) -> None:
-    """Apply KDP 6×9 page size and mirror margins to all sections.
+    """Apply KDP 6x9 page size and mirror margins to all sections.
 
-    Page size: 152.4 × 228.6 mm (6 × 9 inch)
+    Page size: 152.4 x 228.6 mm (6 x 9 inch)
     Margins: top/bottom/inside 1.9 cm, outside 1.3 cm, gutter 0, mirror margins.
     With mirror margins, left = inside (binding side) and right = outside.
     """
@@ -650,7 +661,7 @@ def _apply_paperback_page_setup(doc: DocxDocument) -> None:
         section.page_height = Mm(228.6)
         section.top_margin = Cm(1.9)
         section.bottom_margin = Cm(1.9)
-        section.left_margin = Cm(1.9)   # inside (binding side)
+        section.left_margin = Cm(1.9)  # inside (binding side)
         section.right_margin = Cm(1.3)  # outside
         pgMar = section._sectPr.find(qn("w:pgMar"))
         if pgMar is not None:

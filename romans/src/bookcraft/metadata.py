@@ -16,13 +16,21 @@ class BookMetadata:
 
 # Canonical keys we expect, with aliases for tolerance.
 _ALIASES = {
-    "title": "title", "titel": "title",
-    "subtitle": "subtitle", "genre": "subtitle", "genre / subtitle": "subtitle",
+    "title": "title",
+    "titel": "title",
+    "subtitle": "subtitle",
+    "genre": "subtitle",
+    "genre / subtitle": "subtitle",
     "series": "series",
-    "pen name": "pen_name", "pen_name": "pen_name", "author": "pen_name",
-    "book number": "book_number", "book_number": "book_number",
-    "boek nummer": "book_number", "boek number": "book_number",
-    "about the author": "about_the_author", "about_the_author": "about_the_author",
+    "pen name": "pen_name",
+    "pen_name": "pen_name",
+    "author": "pen_name",
+    "book number": "book_number",
+    "book_number": "book_number",
+    "boek nummer": "book_number",
+    "boek number": "book_number",
+    "about the author": "about_the_author",
+    "about_the_author": "about_the_author",
     "over de auteur": "about_the_author",
 }
 

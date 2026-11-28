@@ -46,8 +46,14 @@ def test_parse_metadata():
     assert meta.subtitle == "A Steamy Mafia Romance"
     assert meta.series == "Claimed Series"
     assert meta.pen_name == "Sylvia Heart"
-    assert meta.about_the_author[0] == "Sylvia Heart is a romance author who loves writing about love and suspense."
-    assert meta.about_the_author[1] == "She lives in the Netherlands with her cats and a very patient husband."
+    assert (
+        meta.about_the_author[0]
+        == "Sylvia Heart is a romance author who loves writing about love and suspense."
+    )
+    assert (
+        meta.about_the_author[1]
+        == "She lives in the Netherlands with her cats and a very patient husband."
+    )
 
 
 def test_candidate_lines_filters_long_paragraphs():
@@ -69,6 +75,7 @@ def test_candidate_lines_keeps_all_heading_styled():
 def _rich_text_to_str(rt) -> str:
     """Extract plain text from a docxtpl RichText by walking its XML."""
     import re
+
     return "".join(re.findall(r"<w:t[^>]*>([^<]*)</w:t>", rt.xml))
 
 
@@ -187,7 +194,10 @@ def test_render_with_docxtpl_template(tmp_path):
         series="Test Series",
         pen_name="Test Pen",
         book_number="3",
-        about_the_author=["Test Pen is a bestselling author.", "She lives in Amsterdam."],
+        about_the_author=[
+            "Test Pen is a bestselling author.",
+            "She lives in Amsterdam.",
+        ],
     )
     chapters = [
         Chapter(number=1, title="CHAPTER ONE", pov="Aria", body=["Body 1.", "Body 2."]),
@@ -208,16 +218,22 @@ def test_render_with_docxtpl_template(tmp_path):
     assert "She lives in Amsterdam." in texts
 
     from docx.enum.text import WD_ALIGN_PARAGRAPH
+
     about_paras = [
-        p for p in result.paragraphs
-        if p.text.strip() in {"Test Pen is a bestselling author.", "She lives in Amsterdam."}
+        p
+        for p in result.paragraphs
+        if p.text.strip()
+        in {"Test Pen is a bestselling author.", "She lives in Amsterdam."}
     ]
     assert len(about_paras) == 2
     for p in about_paras:
-        assert p.alignment == WD_ALIGN_PARAGRAPH.CENTER, f"Expected center alignment on: {p.text!r}"
+        assert p.alignment == WD_ALIGN_PARAGRAPH.CENTER, (
+            f"Expected center alignment on: {p.text!r}"
+        )
 
     chapter_titles = [
-        p.text.strip() for p in result.paragraphs
+        p.text.strip()
+        for p in result.paragraphs
         if p.style is not None and p.style.name == "CSP - Chapter Title"
     ]
     assert chapter_titles[:2] == ["CHAPTER ONE", "CHAPTER TWO"]
@@ -232,28 +248,35 @@ def test_paperback_template_has_page_numbers_in_footer(tmp_path):
     build_docxtpl_template(FIXTURES / "template.docx", output, ebook=False)
 
     from lxml import etree
+
     doc = Document(str(output))
 
     # Only the last section (chapters) should have page numbers.
     last = doc.sections[-1]
-    assert "PAGE" in etree.tostring(last.footer._element).decode(), \
+    assert "PAGE" in etree.tostring(last.footer._element).decode(), (
         "Odd-page footer must contain PAGE field"
-    assert "PAGE" in etree.tostring(last.even_page_footer._element).decode(), \
+    )
+    assert "PAGE" in etree.tostring(last.even_page_footer._element).decode(), (
         "Even-page footer must contain PAGE field"
+    )
 
     # Pre-chapter sections must not have page numbers.
     for section in doc.sections[:-1]:
-        assert "PAGE" not in etree.tostring(section.footer._element).decode(), \
+        assert "PAGE" not in etree.tostring(section.footer._element).decode(), (
             "Pre-chapter footer must not contain PAGE field"
+        )
 
     # A nextPage section break should be present before the chapter loop.
     from docx.oxml.ns import qn as _qn
+
     texts = [p.text for p in doc.paragraphs]
     assert "{%p for chapter in chapters %}" in texts
     # Chapter title paragraphs must have pageBreakBefore.
     chapter_titles = [
-        p for p in doc.paragraphs
-        if p.style and p.style.name == "CSP - Chapter Title"
+        p
+        for p in doc.paragraphs
+        if p.style
+        and p.style.name == "CSP - Chapter Title"
         and "{{ chapter.title }}" in p.text
     ]
     assert len(chapter_titles) == 1
@@ -262,8 +285,8 @@ def test_paperback_template_has_page_numbers_in_footer(tmp_path):
 
 
 def test_paperback_template_page_setup(tmp_path):
-    from docx.shared import Mm, Cm
     from docx.oxml.ns import qn as _qn
+    from docx.shared import Cm, Mm
 
     output = tmp_path / "template-paperback.docx"
     build_docxtpl_template(FIXTURES / "template.docx", output, ebook=False)
@@ -273,14 +296,18 @@ def test_paperback_template_page_setup(tmp_path):
     tol = 500  # EMU tolerance for twips rounding (~0.5mm)
     for section in doc.sections:
         assert abs(section.page_width - Mm(152.4)) < tol, "Page width must be 152.4 mm"
-        assert abs(section.page_height - Mm(228.6)) < tol, "Page height must be 228.6 mm"
+        assert abs(section.page_height - Mm(228.6)) < tol, (
+            "Page height must be 228.6 mm"
+        )
         assert abs(section.top_margin - Cm(1.9)) < tol
         assert abs(section.bottom_margin - Cm(1.9)) < tol
         assert abs(section.left_margin - Cm(1.9)) < tol
         assert abs(section.right_margin - Cm(1.3)) < tol
 
     settings = doc.settings.element
-    assert settings.find(_qn("w:mirrorMargins")) is not None, "Mirror margins must be set"
+    assert settings.find(_qn("w:mirrorMargins")) is not None, (
+        "Mirror margins must be set"
+    )
 
 
 def test_render_rejects_empty_chapter_list(tmp_path):
@@ -364,9 +391,7 @@ def test_detect_chapters_gemini_backend(monkeypatch):
     monkeypatch.setattr(ai_chapters.urllib.request, "urlopen", fake_urlopen)
 
     doc = Document(str(FIXTURES / "book_author_A.docx"))
-    chapters = ai_chapters.detect_chapters_ai(
-        doc, backend="gemini", api_key="test-key"
-    )
+    chapters = ai_chapters.detect_chapters_ai(doc, backend="gemini", api_key="test-key")
 
     assert [c.pov for c in chapters] == ["Aria", "Ryder"]
     assert chapters[0].title == "CHAPTER ONE"
