@@ -252,6 +252,7 @@ def check_pdf(
         )
     )
     results.append(check_blank_pages(pdf))
+    results += check_page_positions(pdf, layout, docx)
     family = layout["font"].replace(" ", "").lower()
     not_embedded, others = [], []
     for page in reader.pages:
@@ -309,3 +310,197 @@ def check_pdf(
         )
     )
     return results
+
+
+# --- page positions (12.3, 12.5) ------------------------------------------------
+
+LIVE_AREA_PT = 18.0  # KDP: everything at least 0.25 in from the trim edges (no bleed)
+
+Matrix = tuple[float, float, float, float, float, float]
+
+
+def _mul(a: Matrix, b: Matrix) -> Matrix:
+    return (
+        a[0] * b[0] + a[1] * b[2],
+        a[0] * b[1] + a[1] * b[3],
+        a[2] * b[0] + a[3] * b[2],
+        a[2] * b[1] + a[3] * b[3],
+        a[4] * b[0] + a[5] * b[2] + b[4],
+        a[4] * b[1] + a[5] * b[3] + b[5],
+    )
+
+
+def _matrix(values: Any) -> Matrix:
+    v = [float(x) for x in values]
+    return (v[0], v[1], v[2], v[3], v[4], v[5])
+
+
+Box = tuple[float, float, float, float]
+
+
+def _bbox(points: list[tuple[float, float]]) -> Box:
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _clip(a: Box | None, b: Box) -> Box:
+    if a is None:
+        return b
+    return (max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3]))
+
+
+def _boxes(page: Any, reader: Any) -> tuple[list[Box], list[Any]]:
+    """Visible image boxes (x0, y0, x1, y1 — clipping applied) and text pieces
+    (text, x, y) on one page."""
+    from pypdf.generic import ContentStream
+
+    images: list[Box] = []
+
+    def walk(stream: Any, resources: Any, ctm: Matrix, clip: Box | None, depth: int) -> None:
+        xobjects = (resources or {}).get("/XObject") or {}
+        stack: list[tuple[Matrix, Box | None]] = []
+        cur, path, pending = ctm, [], False
+
+        def at(x: float, y: float) -> tuple[float, float]:
+            return (cur[0] * x + cur[2] * y + cur[4], cur[1] * x + cur[3] * y + cur[5])
+
+        for operands, op in ContentStream(stream, reader).operations:
+            if op == b"q":
+                stack.append((cur, clip))
+            elif op == b"Q" and stack:
+                cur, clip = stack.pop()
+            elif op == b"cm":
+                cur = _mul(_matrix(operands), cur)
+            elif op == b"re":
+                x, y, w, h = (float(v) for v in operands)
+                path += [at(x, y), at(x + w, y), at(x, y + h), at(x + w, y + h)]
+            elif op in (b"m", b"l"):
+                path.append(at(float(operands[0]), float(operands[1])))
+            elif op in (b"c", b"v", b"y"):
+                vals = [float(v) for v in operands]
+                path += [at(vals[k], vals[k + 1]) for k in range(0, len(vals), 2)]
+            elif op in (b"W", b"W*"):
+                pending = True
+            elif op in (b"n", b"f", b"F", b"f*", b"S", b"s", b"B", b"B*", b"b", b"b*"):
+                if pending and path:
+                    clip = _clip(clip, _bbox(path))
+                path, pending = [], False
+            elif op == b"Do" and operands[0] in xobjects:
+                x = xobjects[operands[0]].get_object()
+                if x.get("/Subtype") == "/Image":
+                    box = _bbox([at(0, 0), at(1, 0), at(0, 1), at(1, 1)])
+                    box = _clip(clip, box) if clip is not None else box
+                    if box[2] > box[0] and box[3] > box[1]:
+                        images.append(box)
+                elif x.get("/Subtype") == "/Form" and depth < 3:
+                    m = _matrix(x.get("/Matrix") or [1, 0, 0, 1, 0, 0])
+                    walk(x, x.get("/Resources") or resources, _mul(m, cur), clip, depth + 1)
+
+    walk(page.get_contents(), page.get("/Resources"), (1, 0, 0, 1, 0, 0), None, 0)
+    texts: list[Any] = []
+
+    def visit(text: str, cm: Any, tm: Any, _font: Any, _size: Any) -> None:
+        if text.strip():
+            m = _mul(_matrix(tm), _matrix(cm))
+            texts.append((text.strip(), m[4], m[5]))
+
+    page.extract_text(visitor_text=visit)
+    return images, texts
+
+
+def _widow_control(docx: Path) -> bool:
+    """The body text style keeps lone first and last lines off a page."""
+    with zipfile.ZipFile(docx) as z:
+        styles = etree.fromstring(z.read("word/styles.xml"))
+    for st in styles.iter(_w("style")):
+        if st.get(_w("type")) == "paragraph" and st.get(_w("default")) in ("1", "true"):
+            wc = st.find(f"{_w('pPr')}/{_w('widowControl')}")
+            return wc is not None and wc.get(_w("val")) not in ("0", "false")
+    return False
+
+
+def check_page_positions(
+    pdf: Path, layout: dict[str, Any], docx: Path | None = None
+) -> list[Result]:
+    """12.3: no heading at the bottom of a page; 12.5: nothing outside KDP's
+    live area, no picture over text — read from the rendered pages."""
+    from pypdf import PdfReader
+
+    reader = PdfReader(str(pdf))
+    bottom = layout["page"]["margins_cm"]["bottom"] / 2.54 * 72
+    line = float(layout["body"]["line_pt"])
+    stranded = []
+    for title, page_no, top in _outline_tops(reader):
+        if top is not None and top < bottom + 2.5 * line:
+            stranded.append(f"“{norm(title)[:50]}” at the bottom of page {page_no}")
+    outside, covered = [], []
+    for n, page in enumerate(reader.pages, start=1):
+        w, h = float(page.mediabox.width), float(page.mediabox.height)
+        images, texts = _boxes(page, reader)
+        for x0, y0, x1, y1 in images:
+            if (
+                x0 < LIVE_AREA_PT - 0.5
+                or y0 < LIVE_AREA_PT - 0.5
+                or x1 > w - LIVE_AREA_PT + 0.5
+                or y1 > h - LIVE_AREA_PT + 0.5
+            ):
+                outside.append(
+                    f"page {n}: a picture reaches {min(x0, y0, w - x1, h - y1):.0f} pt "
+                    "from the edge"
+                )
+        for text, x, y in texts:
+            if not (
+                LIVE_AREA_PT - 0.5 <= x <= w - LIVE_AREA_PT
+                and LIVE_AREA_PT - 0.5 <= y <= h - LIVE_AREA_PT
+            ):
+                outside.append(f"page {n}: “{text[:30]}” outside the live area")
+            if any(x0 + 1 < x < x1 - 1 and y0 + 1 < y < y1 - 1 for x0, y0, x1, y1 in images):
+                covered.append(f"page {n}: “{text[:30]}” lies on a picture")
+    widows = docx is not None and _widow_control(docx)
+    if docx is not None and not widows:
+        stranded.append("widow and orphan control is off in the body text style")
+    return [
+        Result(
+            "12.3",
+            "Page breaks",
+            FAILED if stranded else PASSED,
+            False,
+            f"{len(stranded)} problem(s)"
+            if stranded
+            else "no heading at the bottom of a page"
+            + ("; widow and orphan control on (no lone first or last lines)" if widows else ""),
+            stranded[:8],
+        ),
+        Result(
+            "12.5",
+            "Nothing cut off or overlapping",
+            FAILED if outside or covered else PASSED,
+            False,
+            f"{len(outside)} outside the live area, {len(covered)} text piece(s) on a picture"
+            if outside or covered
+            else f"all text and pictures at least {LIVE_AREA_PT / 72:.2f} in from the edges; "
+            "no picture over text",
+            (outside + covered)[:8],
+        ),
+    ]
+
+
+def _outline_tops(reader: Any) -> list[tuple[str, int, float | None]]:
+    out: list[tuple[str, int, float | None]] = []
+
+    def walk(items: list[Any]) -> None:
+        for it in items:
+            if isinstance(it, list):
+                walk(it)
+                continue
+            top = getattr(it, "top", None)
+            out.append(
+                (
+                    str(getattr(it, "title", "")),
+                    (reader.get_destination_page_number(it) or 0) + 1,
+                    float(top) if top is not None else None,
+                )
+            )
+
+    walk(list(reader.outline))
+    return out

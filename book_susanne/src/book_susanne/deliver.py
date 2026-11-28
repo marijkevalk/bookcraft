@@ -14,15 +14,15 @@ from typing import Any
 import yaml
 from docx import Document
 
-from book_susanne import __version__, build, checker, checks_more, docxread, formatter
+from book_susanne import __version__, build, checker, checks_more, docxread, formatter, pdfcheck
 from book_susanne.checker import FAILED, NOT_RUN, PASSED, Result
 from book_susanne.project import Book, sha256
 from book_susanne.structure import Structure
 
 NOT_BUILT = {
     "10.2": "optional; needs an internet connection",
-    "12.3": "needs page-position analysis",
-    "12.5": "needs page-position analysis",
+    "12.3": "not rendered (LibreOffice not available)",
+    "12.5": "not rendered (LibreOffice not available)",
     **{f"16.{n}": "no manual changes in this round" for n in range(1, 6)},
 }
 
@@ -192,6 +192,8 @@ def print_checks(
     results = _common(manuscript, built.docx, res, a, layout, ctx, built.pdf is not None)
     results += checker.check_print_layout(built.docx, ctx)
     results += checker.check_rendered(built.pdf, built.pages, ctx)
+    if built.pdf is not None:
+        results += pdfcheck.check_page_positions(built.pdf, layout, built.docx)
     again = work / f"_again_{built.docx.stem}.docx"
     formatter.format_book(
         manuscript,

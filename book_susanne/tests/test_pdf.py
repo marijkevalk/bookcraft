@@ -94,3 +94,102 @@ def test_book_words_include_generated_contents(manuscript: Path, tmp_path: Path)
     assert "Inhaltsverzeichnis" in words and "Abbildungsverzeichnis" in words
     assert starts  # the list items
     assert pdfcheck.header_rows(approved)  # header rows that repeat on each page
+
+
+def _pdf(path: Path, content: bytes, heading_top: float | None = None) -> Path:
+    """A one-page 6 x 9 in PDF with a 1-pixel image /Im1, Helvetica /F1 and,
+    optionally, a heading bookmark at `heading_top`."""
+    from pypdf import PdfWriter
+    from pypdf.generic import (
+        ArrayObject,
+        DecodedStreamObject,
+        DictionaryObject,
+        Fit,
+        NameObject,
+        NumberObject,
+    )
+
+    w = PdfWriter()
+    page = w.add_blank_page(432, 648)
+    img = DecodedStreamObject()
+    img.set_data(b"\x00\x00\x00")
+    img.update(
+        {
+            NameObject("/Type"): NameObject("/XObject"),
+            NameObject("/Subtype"): NameObject("/Image"),
+            NameObject("/Width"): NumberObject(1),
+            NameObject("/Height"): NumberObject(1),
+            NameObject("/ColorSpace"): NameObject("/DeviceRGB"),
+            NameObject("/BitsPerComponent"): NumberObject(8),
+        }
+    )
+    font = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+        }
+    )
+    page[NameObject("/Resources")] = DictionaryObject(
+        {
+            NameObject("/XObject"): DictionaryObject({NameObject("/Im1"): w._add_object(img)}),
+            NameObject("/Font"): DictionaryObject({NameObject("/F1"): w._add_object(font)}),
+            NameObject("/ProcSet"): ArrayObject([NameObject("/PDF")]),
+        }
+    )
+    stream = DecodedStreamObject()
+    stream.set_data(content)
+    page[NameObject("/Contents")] = w._add_object(stream)
+    if heading_top is not None:
+        w.add_outline_item(title="1. Kapitel", page_number=0, fit=Fit.xyz(40, heading_top, 0))
+    w.write(str(path))
+    return path
+
+
+TEXT = b"BT /F1 10 Tf 60 500 Td (Text) Tj ET "
+IMAGE = b"q 200 0 0 100 60 300 cm /Im1 Do Q "
+
+
+def test_a_clean_page_passes(tmp_path: Path) -> None:
+    pdf = _pdf(tmp_path / "ok.pdf", TEXT + IMAGE, heading_top=560)
+    res = {r.id: r for r in pdfcheck.check_page_positions(pdf, load_profile())}
+    assert res["12.3"].status == checker.PASSED and res["12.5"].status == checker.PASSED
+
+
+def test_a_picture_past_the_edge_fails_unless_clipped(tmp_path: Path) -> None:
+    wide = b"q 500 0 0 100 -30 300 cm /Im1 Do Q "
+    res = {
+        r.id: r
+        for r in pdfcheck.check_page_positions(_pdf(tmp_path / "a.pdf", wide), load_profile())
+    }
+    assert res["12.5"].status == checker.FAILED
+    clipped = b"q 60 300 200 100 re W n " + wide + b"Q "
+    res = {
+        r.id: r
+        for r in pdfcheck.check_page_positions(_pdf(tmp_path / "b.pdf", clipped), load_profile())
+    }
+    assert res["12.5"].status == checker.PASSED
+
+
+def test_text_on_a_picture_fails(tmp_path: Path) -> None:
+    on_top = IMAGE + b"BT /F1 10 Tf 100 350 Td (oops) Tj ET "
+    res = {
+        r.id: r
+        for r in pdfcheck.check_page_positions(_pdf(tmp_path / "c.pdf", on_top), load_profile())
+    }
+    assert res["12.5"].status == checker.FAILED and "on a picture" in res["12.5"].items[0]
+
+
+def test_a_heading_at_the_bottom_fails(tmp_path: Path) -> None:
+    pdf = _pdf(tmp_path / "d.pdf", TEXT, heading_top=60)
+    res = {r.id: r for r in pdfcheck.check_page_positions(pdf, load_profile())}
+    assert res["12.3"].status == checker.FAILED and "bottom of page 1" in res["12.3"].items[0]
+
+
+def test_widow_control_is_read_from_the_book_file(manuscript: Path, tmp_path: Path) -> None:
+    formatted = _formatted(manuscript, tmp_path)
+    pdf = _pdf(tmp_path / "e.pdf", TEXT, heading_top=560)
+    res = {r.id: r for r in pdfcheck.check_page_positions(pdf, load_profile(), formatted)}
+    assert res["12.3"].status == checker.PASSED and "widow" in res["12.3"].detail
+    res = {r.id: r for r in pdfcheck.check_page_positions(pdf, load_profile(), manuscript)}
+    assert res["12.3"].status == checker.FAILED  # the raw manuscript doesn't switch it on
