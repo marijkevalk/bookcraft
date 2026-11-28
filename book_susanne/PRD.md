@@ -182,7 +182,7 @@ are ready.
 
 0. **Groundwork** — fix romans' old lint and type errors; CI green on GitHub; the release folder and the automatic deploy (T2, T3), with format-book moved to the release folder. Needs the first push to GitHub — the branch is squashed first, so the wrong first brief never reaches the public repo.
 
-1. **Analysis** (F3), and the client questions below.
+1. **Analysis** (F3), and the client questions below. — **done 2026-11-28**: `book-susanne analyze`; first manuscript analysed (round 001, PDF report); findings checked by hand against the manuscript, which corrected the caption and table matching.
 2. **Checker** (F8) — built before anything changed leaves the house.
 3. **Structure preview + sample pages** — a copy with heading styles, caption numbers and the three automatic lists (table of contents, figures, tables), plus a few sample pages (F5) (client to-do 2 and 4, "Tabellen Übersicht").
 
@@ -364,6 +364,16 @@ Asked 2026-11-27, answered 2026-11-28. All values are in the spec table above.
 - **Q21 Colour and bleed** — **decided 2026-11-27:** colour or black-and-white is not asked (it doesn't change the layout). No bleed: no image reaches the page edge; 6 images slightly wider than the text area (up to 13.2 cm vs 12.6 cm) are scaled down in proportion to fit.
 - **Q22 Links** — **decided:** the one link (in chapter 3.3, pointing to an unrelated Wikipedia page) is a mistake and is removed; the linked words stay (0.12).
 - **Q23 Export** — **decided 2026-11-27:** e-book as DOCX; print as PDF (KDP needs it), made in phase 2 (F11); no EPUB.
+
+### For the client — from the analysis (round 001, 2026-11-28)
+
+Found in the first manuscript; the report's page 1 lists them. Not yet asked.
+
+- **Q24 Third numbering level** — 4 headings are numbered 4.2.1–4.2.4 (14 pt bold). The specs name chapters (1) and subchapters (1.1) only: format them like subchapters, and do they go in the table of contents? — open
+- **Q25 Tables** — of 6 tables, 3 carry a figure caption ("Abbildung 5.1, 7.1, 8.1") and count as figures; 1 has no title; 2 are lists (abbreviations, glossary) that need none. So the list of tables would stay empty: keep them as figures, or add table titles to the manuscript? — open
+- **Q26 Caption without a number** — the questionnaire (4 images) has the caption "Abbildung: Fragebogen, …" without a number. Number it (adds text), or leave it out of the list of figures? — open
+- **Q27 Images** — 2 images have no caption (not numbered, not in the list of figures); 13 images are below 300 dpi at print size (220–265 dpi). Better files for those 13? — open
+- **The 26 heading questions** (lines that could be headings or normal text) are in the report, *Headings → Questions*; answers go in with `book-susanne answer`.
 
 ## Appendix A — Check list
 

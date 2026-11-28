@@ -88,9 +88,13 @@ def _decisions(a: dict[str, Any]) -> list[str]:
     if c["tables"] and (p["tables_without_caption"] or t_fig):
         bits = []
         if t_fig:
-            bits.append(f"{t_fig} carry a figure caption (“Abbildung …”), so they count as figures")
+            verb = "carries" if t_fig == 1 else "carry"
+            bits.append(
+                f"{t_fig} {verb} a figure caption (“Abbildung …”), so they count as figures"
+            )
         if p["tables_without_caption"]:
-            bits.append(f"{p['tables_without_caption']} have no title")
+            n = p["tables_without_caption"]
+            bits.append(f"{n} {'has' if n == 1 else 'have'} no title")
         ref = p.get("reference_tables", 0)
         tail = f"; {ref} more are lists like the glossary, which need no title" if ref else ""
         out.append(
