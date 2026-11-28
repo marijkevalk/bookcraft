@@ -95,3 +95,17 @@ def test_exclusive_lock_waits_for_shared_holder(tmp_path: Path) -> None:
             assert not deployer  # a running job blocks the switch
     with deploy.flock(lock, exclusive=True, wait_sec=0) as deployer:
         assert deployer
+
+
+def test_rollback_holds_the_rolled_back_version(tmp_path: Path) -> None:
+    for sha in ("aaa", "bbb"):
+        (tmp_path / "releases" / sha).mkdir(parents=True)
+    (tmp_path / "state").mkdir()
+    deploy.switch(tmp_path, "bbb")
+    deploy.write_state({"live": "bbb", "previous": "aaa"}, tmp_path)
+    assert deploy.rollback(tmp_path) == 0
+    assert deploy.current_release(tmp_path) == "aaa"
+    state = deploy.read_state(tmp_path)
+    # the next cycle skips a commit marked failed, so bbb is not redeployed
+    assert state["failed"] == "bbb"
+    assert state["live"] == "aaa"

@@ -347,8 +347,10 @@ def rollback(root: Path = ROOT) -> int:
             log("a job is still running; try again later")
             return 1
         switch(root, previous)
-    write_state({"live": previous, "previous": state.get("live", "")}, root)
-    log(f"rolled back to {previous[:7]}")
+    # Hold the rolled-back version: the next cycle must not redeploy it.
+    held = state.get("live", "")
+    write_state({"live": previous, "previous": held, "failed": held}, root)
+    log(f"rolled back to {previous[:7]}; {held[:7]} stays off until a newer commit")
     return 0
 
 
