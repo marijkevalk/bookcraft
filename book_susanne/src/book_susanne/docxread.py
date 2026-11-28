@@ -69,6 +69,9 @@ class Para:
     hidden_chars: int = 0
     tracked_changes: int = 0
     direct_size: bool = False  # a size set by hand on some run
+    # every visible run: (text, effective flags, font) — for the checker's
+    # emphasis checks (Appendix A section 2)
+    runs: list[tuple[str, frozenset[str], str | None]] = field(default_factory=list)
 
     @property
     def empty(self) -> bool:
@@ -323,6 +326,41 @@ def _paragraph(document: Any, p_el: Any, idx: int, styles: _Styles, in_table: bo
                 )
                 or styles.default_font
             )
+        flags = set()
+        if b:
+            flags.add("bold")
+        if i:
+            flags.add("italic")
+        for tag, name in (
+            ("strike", "strike"),
+            ("dstrike", "strike"),
+            ("caps", "caps"),
+            ("smallCaps", "smallcaps"),
+        ):
+            v = _onoff(direct(tag))
+            if v is None:
+                v = _onoff(styles.prop(rstyle, tag)) or _onoff(
+                    styles.prop(style_id or styles.default_para, tag)
+                )
+            if v:
+                flags.add(name)
+        u = (
+            direct("u")
+            if direct("u") is not None
+            else (styles.prop(rstyle, "u") or styles.prop(style_id or styles.default_para, "u"))
+        )
+        if u is not None and u.get(qn("w:val")) not in (None, "none"):
+            flags.add("underline")
+        va = (
+            direct("vertAlign")
+            if direct("vertAlign") is not None
+            else (
+                styles.prop(rstyle, "vertAlign")
+                or styles.prop(style_id or styles.default_para, "vertAlign")
+            )
+        )
+        if va is not None and va.get(qn("w:val")) in ("superscript", "subscript"):
+            flags.add(str(va.get(qn("w:val"))))
         lang = direct("lang")
         if lang is not None and lang.get(qn("w:val")):
             para.langs[str(lang.get(qn("w:val")))] += 1
@@ -359,6 +397,8 @@ def _paragraph(document: Any, p_el: Any, idx: int, styles: _Styles, in_table: bo
             para.hidden_chars += len(chunk)
             continue
         parts.append(chunk)
+        if chunk:
+            para.runs.append((chunk, frozenset(flags), font))
         visible = len(chunk.strip())
         if visible:
             para.sizes[size] += visible

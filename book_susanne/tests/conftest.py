@@ -10,8 +10,11 @@ from pathlib import Path
 
 import pytest
 from docx import Document
-from docx.oxml import OxmlElement
-from docx.oxml.ns import qn
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.opc.packuri import PackURI
+from docx.opc.part import Part
+from docx.oxml import OxmlElement, parse_xml
+from docx.oxml.ns import nsdecls, qn
 from docx.shared import Cm, Pt
 from PIL import Image
 
@@ -49,6 +52,71 @@ def _png(path: Path, width: int, height: int) -> Path:
     return path
 
 
+M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+V_NS = "urn:schemas-microsoft-com:vml"
+FOOTNOTES = (
+    f"<w:footnotes {nsdecls('w')}>"
+    '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>'
+    '<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/>'
+    "</w:r></w:p></w:footnote>"
+    '<w:footnote w:id="1"><w:p><w:r><w:t>Eine Fußnote mit Quelle 2025.</w:t></w:r></w:p>'
+    "</w:footnote></w:footnotes>"
+)
+
+
+def _extras(doc) -> None:
+    """Italic, superscript, a list, a link, a footnote, an equation, a text box
+    and a symbol character — everything the checker must see."""
+    p = doc.add_paragraph()
+    for text, kw in (
+        ("Ein Satz mit ", {}),
+        ("kursivem", {"italic": True}),
+        (" Wort und m", {}),
+        ("2", {"superscript": True}),
+        (".", {}),
+    ):
+        run = p.add_run(text)
+        run.font.size = Pt(11)
+        run.italic = kw.get("italic")
+        if kw.get("superscript"):
+            run.font.superscript = True
+    for item in ("Punkt eins", "Punkt zwei"):
+        doc.add_paragraph(item, style="List Bullet")
+    p = doc.add_paragraph("Mehr dazu: ")
+    rid = p.part.relate_to("https://example.org/quelle", RT.HYPERLINK, is_external=True)
+    p._p.append(
+        parse_xml(
+            f'<w:hyperlink {nsdecls("w", "r")} r:id="{rid}"><w:r><w:t>example.org</w:t></w:r></w:hyperlink>'
+        )
+    )
+    part = Part(
+        PackURI("/word/footnotes.xml"),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml",
+        FOOTNOTES.encode(),
+        doc.part.package,
+    )
+    doc.part.relate_to(part, RT.FOOTNOTES)
+    p = doc.add_paragraph("Ein Satz mit Fußnote.")
+    p._p.append(parse_xml(f'<w:r {nsdecls("w")}><w:footnoteReference w:id="1"/></w:r>'))
+    p = doc.add_paragraph("Formel: ")
+    p._p.append(parse_xml(f'<m:oMath xmlns:m="{M_NS}"><m:r><m:t>a+b=c</m:t></m:r></m:oMath>'))
+    p = doc.add_paragraph()
+    p._p.append(
+        parse_xml(
+            f'<w:r {nsdecls("w")} xmlns:v="{V_NS}"><w:pict><v:shape style="width:100pt;height:30pt">'
+            "<v:textbox><w:txbxContent><w:p><w:r><w:t>Kasten</w:t></w:r></w:p></w:txbxContent>"
+            "</v:textbox></v:shape></w:pict></w:r>"
+        )
+    )
+    p = doc.add_paragraph("Pfeil ")
+    p._p.append(
+        parse_xml(
+            f'<w:r {nsdecls("w")}><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings"/></w:rPr>'
+            '<w:sym w:font="Wingdings" w:char="F0E0"/></w:r>'
+        )
+    )
+
+
 def make_manuscript(path: Path) -> Path:
     doc = Document()
     sec = doc.sections[0]
@@ -82,6 +150,7 @@ def make_manuscript(path: Path) -> Path:
     _para(doc, BODY)
     _para(doc, "Wichtig ist dies", size=11, bold=True)  # uncertain
     _para(doc, BODY)
+    _extras(doc)
     tmp = path.parent
     doc.add_picture(str(_png(tmp / "low.png", 600, 400)), width=Cm(12.0))  # ~127 dpi
     _para(doc, "Abbildung 1.1: Ein Bild mit Bildunterschrift", size=11, bold=True)
