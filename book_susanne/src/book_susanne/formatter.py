@@ -1191,6 +1191,16 @@ def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) 
             va.getparent().remove(va)
         for trh in list(tbl.iter(qn("w:trHeight"))):
             trh.getparent().remove(trh)
+        # vertical centring directly on every cell: Word does not reliably
+        # apply the table style's cell property (2026-11-30, Marijke)
+        for tc in tbl.iter(qn("w:tc")):
+            tcpr = tc.find(qn("w:tcPr"))
+            if tcpr is None:
+                tcpr = OxmlElement("w:tcPr")
+                tc.insert(0, tcpr)
+            va2 = OxmlElement("w:vAlign")
+            va2.set(qn("w:val"), "center")
+            tcpr.append(va2)
         # fit the text width
         grid = tbl.find(qn("w:tblGrid"))
         cols = grid.findall(qn("w:gridCol")) if grid is not None else []
