@@ -692,15 +692,17 @@ def check_quote_blocks(output: Path) -> Result:
     n_quotes = 0
     bad: list[str] = []
     for i, p in enumerate(ps):
-        if not (_p_italic(p) and _p_coloured(p) and _p_text(p).strip()):
+        # an attribution is a short coloured italic line; a long coloured
+        # paragraph is quote text the manuscript coloured itself
+        if not (_p_italic(p) and _p_coloured(p) and 0 < len(norm(_p_text(p))) <= 120):
             continue
         n_quotes += 1
         prev = ps[i - 1] if i else None
         if prev is None or not _p_text(prev).strip():
             bad.append(f"blank line above “{norm(_p_text(p))[:60]}”")
-        elif _p_coloured(prev):
-            # a quote may be italic or plain; only another coloured line above
-            # means the attribution lost its quote
+        elif _p_coloured(prev) and _p_italic(prev) and len(norm(_p_text(prev))) <= 120:
+            # a quote may be italic, plain or even coloured; only another
+            # attribution directly above means this one lost its quote
             bad.append(f"no quote directly above “{norm(_p_text(p))[:60]}”")
     return Result(
         "15.9",
@@ -740,7 +742,17 @@ def check_list_blocks(output: Path) -> Result:
             lists += 1
         nxt_item = i + 1 < len(ps) and is_item(ps[i + 1])
         pr = p.find(_w("pPr"))
-        if nxt_item and pr is not None and pr.find(_w("spacing")) is not None:
+        sp = pr.find(_w("spacing")) if pr is not None else None
+        # after/before 0 is the streamlining itself; anything else is stray
+        if (
+            nxt_item
+            and sp is not None
+            and not (
+                sp.get(_w("after")) in (None, "0")
+                and sp.get(_w("before")) in (None, "0")
+                and sp.get(_w("line")) is None
+            )
+        ):
             bad.append(f"own spacing on “{norm(_p_text(p))[:60]}”")
     return Result(
         "15.10",

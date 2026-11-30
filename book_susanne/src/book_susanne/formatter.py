@@ -834,6 +834,12 @@ def _is_coloured_para(el: Any) -> bool:
     return seen
 
 
+def _is_attribution(el: Any) -> bool:
+    """A quote's attribution: a short coloured italic line. A long coloured
+    paragraph is quote text the manuscript coloured itself (2026-11-30)."""
+    return _is_italic_para(el) and _is_coloured_para(el) and 0 < len(norm(_para_text(el))) <= 120
+
+
 def _is_empty(el: Any) -> bool:
     if el.tag != qn("w:p"):
         return False
@@ -1502,7 +1508,7 @@ def format_book(
             nxt = el.getnext()
             while nxt is not None and nxt.tag != qn("w:p"):
                 nxt = nxt.getnext()
-            before_attribution = nxt is not None and _is_italic_para(nxt) and _is_coloured_para(nxt)
+            before_attribution = nxt is not None and _is_attribution(nxt)
             if idx < front_end or (italic and not before_attribution):
                 # the front matter (title page, imprint, dedication) keeps its
                 # blank-line layout, and so do italic blocks such as the
@@ -1675,14 +1681,14 @@ def format_book(
             _set_style(el, doc, roles["list"])
         else:
             _set_style(el, doc, roles["body"])
-        if prev_quote is not None and _is_italic_para(el) and _is_coloured_para(el):
+        if prev_quote is not None and _is_attribution(el):
             # the coloured name under a quote belongs to the quote — italic or
             # not (some quotes in a manuscript are plain): no gap above it,
             # and quote and name stay on one page (2026-11-30)
             sp = ooxml.child(ooxml.ppr(prev_quote), "w:spacing", ooxml.PPR_ORDER)
             sp.set(qn("w:after"), "0")
             ooxml.child(ooxml.ppr(prev_quote), "w:keepNext", ooxml.PPR_ORDER)
-        prev_quote = el if not _is_coloured_para(el) else None
+        prev_quote = el if not _is_attribution(el) else None
 
     # a list reads like lines in a paragraph (2026-11-30, Marijke): the intro
     # line sits at line distance above the first item, the items — and their
