@@ -1,5 +1,7 @@
-"""The pages (PRD F12): log in, choose KDP romans or KDP susanne, upload, answer
-the questions, run one step at a time, read the report, download the files."""
+"""The pages (PRD F12): log in, choose KDP romans or KDP susanne, upload a
+manuscript, get the analysis report and the formatted book, download the files.
+Where the tool was unsure it picks the best kind itself (top of the report);
+the book page lets you correct a pick and offers the full delivery flow."""
 
 from __future__ import annotations
 
@@ -144,12 +146,43 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         return page(request, "home.html")
 
     # --- KDP susanne ------------------------------------------------------------
+    def book_card(d: Path) -> dict[str, Any]:
+        """The list page's card: the input file and the two outputs."""
+        versions = (
+            json.loads((d / "original" / "versions.json").read_text())
+            if (d / "original" / "versions.json").exists()
+            else []
+        )
+        report = formatted = None
+        failed = False
+        for r in sorted((d / "rounds").glob("round-*")) if (d / "rounds").exists() else []:
+            failed = (r / "FAILED.txt").exists()
+            if failed:
+                continue
+            if (r / "analysis.json").exists() and (r / "report.html").exists():
+                report = f"{r.name}/report.html"
+            info = json.loads((r / "round.json").read_text()) if (r / "round.json").exists() else {}
+            if (
+                info.get("delivery") == 1
+                and not (r / "NOT_READY.txt").exists()
+                and (r / "Structure_Preview.docx").exists()
+            ):
+                formatted = f"{r.name}/Structure_Preview.docx"
+        return {
+            "name": d.name,
+            "input": versions[-1]["file"] if versions else None,
+            "report": report,
+            "formatted": formatted,
+            "failed": failed,
+            "busy": report is None and formatted is None and not failed,
+        }
+
     @app.get("/susanne", response_class=HTMLResponse)
     def susanne_list(request: Request, msg: str = "") -> Response:
         if (r := guard(request)) is not None:
             return r
         books = (
-            sorted(p.name for p in cfg.books.iterdir() if (p / "settings.yml").exists())
+            [book_card(p) for p in sorted(cfg.books.iterdir()) if (p / "settings.yml").exists()]
             if cfg.books.exists()
             else []
         )
@@ -180,9 +213,13 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         src = src.with_suffix(".docx")
         src.write_bytes(data)
         job = jobs.submit(
-            f"{slug}: new book and analysis",
+            f"{slug}: new book — analysis report and formatted book",
             f"/susanne/{slug}",
-            [susanne("init", str(src), "--name", slug), susanne("analyze", "--name", slug)],
+            [
+                susanne("init", str(src), "--name", slug),
+                susanne("analyze", "--name", slug),
+                susanne("preview", "--name", slug),
+            ],
         )
         return RedirectResponse(f"/jobs/{job}", status_code=303)
 
@@ -228,8 +265,6 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         delivered = {r["delivery"] for r in rounds if r["delivery"] and not r["not_ready"]}
         if latest_analysis is None:
             nxt = "analyze"
-        elif questions:
-            nxt = "questions"
         elif 1 not in delivered:
             nxt = "preview"
         elif 1 not in approved:
@@ -287,7 +322,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
                 if not ok:
                     return back(f"/susanne/{name}", out[-200:])
                 done += 1
-        return back(f"/susanne/{name}", f"{done} answer(s) saved — run the analysis again.")
+        return back(f"/susanne/{name}", f"{done} correction(s) saved — run the analysis again.")
 
     @app.post("/susanne/{name}/run/{step}")
     def susanne_run(request: Request, name: str, step: str, csrf: str = Form("")) -> Response:
@@ -379,6 +414,16 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         if d is None or not re.fullmatch(r"round-\d{3}", round_name) or not FILE.match(filename):
             return HTMLResponse("Not found", status_code=404)
         return _serve(d / "rounds" / round_name / filename, d)
+
+    @app.get("/susanne/{name}/original/{filename}")
+    def susanne_original(request: Request, name: str, filename: str) -> Response:
+        if (r := guard(request)) is not None:
+            return r
+        d = book_dir(name)
+        ok = re.fullmatch(r"v\d{3}-[A-Za-z0-9][A-Za-z0-9_.-]{0,120}\.docx", filename)
+        if d is None or not ok:
+            return HTMLResponse("Not found", status_code=404)
+        return _serve(d / "original" / filename, d)
 
     # --- KDP romans ---------------------------------------------------------------
     @app.get("/romans", response_class=HTMLResponse)

@@ -137,14 +137,20 @@ def test_preview_command(manuscript: Path, tmp_path: Path) -> None:
     run = CliRunner()
     book = tmp_path / "book"
     assert run.invoke(cli, ["init", str(manuscript), "--book", str(book)]).exit_code == 0
+    # Uncertain lines no longer block: the tool picks the best kind itself.
     first = run.invoke(cli, ["preview", "--book", str(book), "--no-pdf"])
-    assert first.exit_code != 0 and "answer them first" in first.output
-    assert not (book / "rounds").exists() or not any((book / "rounds").iterdir())
+    assert first.exit_code == 0, first.output
+    assert "decided by the tool" in first.output
+    auto = book / "rounds" / "round-001"
+    decisions = json.loads((auto / "checks.json").read_text())["Structure preview"]
+    d31 = next(c for c in decisions if c["id"] == "3.1")
+    assert d31["status"] == "passed" and "chosen by the tool" in d31["detail"]
+    # An answer still overrides a pick; with every line answered nothing is uncertain.
     for line, kind in ANSWERS.items():
         assert run.invoke(cli, ["answer", "--book", str(book), line, kind]).exit_code == 0
     res = run.invoke(cli, ["preview", "--book", str(book), "--no-pdf"])
     assert res.exit_code == 0, res.output
-    out = book / "rounds" / "round-001"
+    out = book / "rounds" / "round-002"
     names = {p.name for p in out.iterdir()}
     assert {"Structure_Preview.docx", "report.html", "checks.json"} <= names
     assert len([n for n in names if n.startswith("Sample_pages_")]) == 3

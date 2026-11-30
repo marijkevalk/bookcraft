@@ -100,7 +100,7 @@ def test_upload_checks() -> None:
     assert book_name("PE Buch!") == "pe-buch" and book_name("../..") is None
 
 
-def test_new_book_starts_init_and_analysis(client: TestClient, cfg: Config) -> None:
+def test_new_book_runs_analysis_and_formats(client: TestClient, cfg: Config) -> None:
     csrf = _login(client)
     res = client.post(
         "/susanne/new",
@@ -112,7 +112,9 @@ def test_new_book_starts_init_and_analysis(client: TestClient, cfg: Config) -> N
     job = client.app.state.jobs.get(res.headers["location"].rsplit("/", 1)[1])  # type: ignore[attr-defined]
     argv = [s["argv"] for s in job["steps"]]
     assert argv[0][-4:-1] == ["init", argv[0][-3], "--name"] or "init" in argv[0]
-    assert argv[0][-2:] == ["--name", "test-buch"] and "analyze" in argv[1]
+    assert argv[0][-2:] == ["--name", "test-buch"]
+    # One upload gives both outputs: the analysis report and the formatted book.
+    assert "analyze" in argv[1] and "preview" in argv[2]
     assert all(s["cwd"].endswith("book_susanne") for s in job["steps"])
 
 
@@ -139,12 +141,39 @@ def _fake_book(cfg: Config) -> Path:
     return d
 
 
-def test_book_page_asks_the_questions(client: TestClient, cfg: Config) -> None:
+def test_book_page_shows_tool_picks_as_corrections(client: TestClient, cfg: Config) -> None:
     _fake_book(cfg)
     _login(client)
     page = client.get("/susanne/pe-buch").text
-    assert "Wichtig ist dies" in page and "isn't sure about 1 line" in page
+    # The tool's pick is shown and changeable, but never blocks the flow.
+    assert "Wichtig ist dies" in page and "chose the most likely kind" in page
     assert 'name="q:Wichtig ist dies"' in page
+    assert "Make Delivery 1" in page
+
+
+def test_list_page_shows_input_and_both_outputs(client: TestClient, cfg: Config) -> None:
+    d = _fake_book(cfg)
+    (d / "original").mkdir()
+    (d / "original" / "v001-manuskript.docx").write_bytes(_docx())
+    (d / "original" / "versions.json").write_text(
+        json.dumps([{"file": "v001-manuskript.docx", "sha256": "x"}])
+    )
+    (d / "rounds" / "round-002").mkdir()
+    (d / "rounds" / "round-002" / "round.json").write_text(json.dumps({"delivery": 1}))
+    (d / "rounds" / "round-002" / "Structure_Preview.docx").write_bytes(_docx())
+    _login(client)
+    page = client.get("/susanne").text
+    assert "Formatted books" in page
+    assert "/susanne/pe-buch/original/v001-manuskript.docx" in page
+    assert "/susanne/pe-buch/rounds/round-001/report.html" in page
+    assert "/susanne/pe-buch/rounds/round-002/Structure_Preview.docx" in page
+    ok = client.get("/susanne/pe-buch/original/v001-manuskript.docx")
+    assert ok.status_code == 200
+    for bad in (
+        "/susanne/pe-buch/original/..%2Fsettings.yml",
+        "/susanne/pe-buch/original/v001-manuskript.docx.exe",
+    ):
+        assert client.get(bad).status_code == 404, bad
 
 
 def test_steps_run_the_tool(client: TestClient, cfg: Config) -> None:

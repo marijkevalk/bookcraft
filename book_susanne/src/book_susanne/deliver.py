@@ -125,7 +125,15 @@ def _common(
         checks_more.check_placement(out),
         _colour(),
         _glyphs(out_doc, layout),
-        Result("3.1", "Heading decisions", PASSED, False, "every heading decided"),
+        Result(
+            "3.1",
+            "Heading decisions",
+            PASSED,
+            False,
+            f"{n} chosen by the tool — listed at the top of the analysis report"
+            if (n := len(a["structure"]["uncertain"]))
+            else "every heading decided",
+        ),
         Result(
             "4.7",
             "Typed table of contents",

@@ -1,27 +1,31 @@
-# Where we left off (2026-11-29)
+# Where we left off (2026-11-30)
 
-Paused for a server reboot. Read this first when picking the work back up.
+The web page went online today. Read this first when picking the work back up.
 
 ## State
 
-- Everything built for `book_susanne/` and `web/` is pushed and **live** (release `e0ad202`).
-  The deploy smoke test runs the whole book_susanne flow on a made-up book — analyse,
-  preview, approve, format, print PDFs — with real LibreOffice, and passes.
-- After the reboot, check: `/srv/bookcraft/current/deploy/deploy.py --status`, and the deploy
-  routine still running (log `/var/log/bookcraft-deploy.log`, every 5 minutes).
+- Live release `54ded7f`, deploy routine healthy (log `/var/log/bookcraft-deploy.log`).
+- **Web page online** (2026-11-30): all of `web/SETUP.md` done — DNS A `kdp-formatter`,
+  the `kdpweb` user, the login phrase, the `kdp-web` systemd service (port 8095, active),
+  the Caddy block (backup `Caddyfile.bak-20261130-034245`). https://kdp-formatter.marijkevalk.nl
+  answers 200. Zone backup in `/root/opus/data/dns-backups/`.
 
-## Next steps (both need Marijke)
+## Next steps
 
-1. **Web page online** — `web/SETUP.md`, one step at a time: DNS record `kdp-formatter` →
-   the service user `kdpweb` → the login (`kdp-web set-password`) → the systemd service →
-   the Caddy block → try it. The app itself is already in the live release.
-2. **The first real book** — its project is in `/srv/bookcraft/books/`. The analysis asks
-   26 "heading or normal text?" questions; answer them (`book-susanne answer …`, or on the
-   web page once it is online), then `book-susanne preview` = Delivery 1 for the client.
+1. **KDP susanne redesign live?** — pushed 2026-11-30 (auto-decide + new list page,
+   modern look): check the deploy picked it up, then try the page. Uncertain headings
+   no longer block: the tool picks the best kind itself and lists the picks at the top
+   of the analysis report (PRD F4 changed; corrections on the book page).
+2. **The first real book (pe-buch)** — open it on the page and run the analysis +
+   Delivery 1; the 26 questions are now tool picks to check in the report, not a gate.
 
 ## Good to know
 
+- Run `book-susanne` by hand as `sudo -u kdpweb …` from now on (the files are kdpweb's).
+- KDP romans' AI analysis on the web page needs a Claude login for the `kdpweb` user;
+  without it that one button fails (the formatting doesn't).
 - Why a release failed its smoke test: `/var/log/bookcraft-deploy.log` and
   `/srv/bookcraft/state/book-susanne-errors.log`.
 - Not built: 10.2 (are outside links reachable — optional, needs the internet).
-- KDP romans' AI analysis on the web page needs a Claude login for the `kdpweb` user.
+- The Hostinger token was echoed into a chat transcript on 2026-11-30 (paste mishap) —
+  rotate it at Hostinger when convenient.

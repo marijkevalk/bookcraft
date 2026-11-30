@@ -2,21 +2,50 @@
 {% block title %}KDP susanne — KDP formatter{% endblock %}
 {% block main %}
 <h1>KDP susanne</h1>
-<p class="muted">Non-fiction books, one step at a time. Only formatting — the text is never changed.</p>
-{% if books %}
-<h2>Books</h2>
-<div class="card"><ul class="files">
-  {% for b in books %}<li><a href="/susanne/{{ b }}">{{ b }}</a></li>{% endfor %}
-</ul></div>
-{% endif %}
-<h2>A new book</h2>
-<form method="post" action="/susanne/new" enctype="multipart/form-data" class="card">
+<p class="muted">Non-fiction books. Upload a manuscript and get two things back: the analysis
+report and the formatted book. Only formatting — the text is never changed.</p>
+
+<form method="post" action="/susanne/new" enctype="multipart/form-data" class="card next">
+  <h2 style="margin-top:0">A new book</h2>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <label for="name">Short name for the book</label>
   <input type="text" id="name" name="name" placeholder="e.g. pe-buch" required>
   <label for="manuscript">Manuscript (Word .docx)</label>
   <input type="file" id="manuscript" name="manuscript" accept=".docx" required>
-  <p class="muted">The tool keeps the original untouched and analyses it first (takes about a minute).</p>
-  <button>Upload and analyse</button>
+  <p class="muted">The original stays untouched. Where the tool isn't sure about a heading it
+  picks the most likely kind itself — its picks are listed at the top of the analysis report.</p>
+  <button>Upload — analysis report + formatted book</button>
 </form>
+
+<h2>Formatted books</h2>
+{% if not books %}<p class="muted">Nothing yet — upload the first manuscript above.</p>{% endif %}
+{% for b in books %}
+<div class="card book">
+  <div class="book-head">
+    <a class="book-name" href="/susanne/{{ b.name }}">{{ b.name }}</a>
+    {% if b.failed %}<span class="tag bad">failed — open the book</span>
+    {% elif b.busy %}<span class="tag warn">working on it…</span>
+    {% else %}<span class="tag ok">ready</span>{% endif %}
+  </div>
+  <div class="io">
+    <div class="io-col">
+      <span class="io-label">Input</span>
+      {% if b.input %}<a href="/susanne/{{ b.name }}/original/{{ b.input }}">{{ b.input }}</a>
+      {% else %}<span class="muted">—</span>{% endif %}
+    </div>
+    <div class="io-col">
+      <span class="io-label">Analysis report</span>
+      {% if b.report %}<a href="/susanne/{{ b.name }}/rounds/{{ b.report }}">Read the report</a>
+      {% else %}<span class="muted">not yet</span>{% endif %}
+    </div>
+    <div class="io-col">
+      <span class="io-label">Formatted book</span>
+      {% if b.formatted %}<a href="/susanne/{{ b.name }}/rounds/{{ b.formatted }}">Download (.docx)</a>
+      {% else %}<span class="muted">not yet</span>{% endif %}
+    </div>
+  </div>
+  <p class="muted" style="margin:.6em 0 0"><a href="/susanne/{{ b.name }}">Open the book</a> —
+  heading corrections, sample pages, deliveries and print PDFs.</p>
+</div>
+{% endfor %}
 {% endblock %}

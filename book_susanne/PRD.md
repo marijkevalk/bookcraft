@@ -115,10 +115,12 @@ They go into the report of Delivery 1 (F9):
 
 **F4 — Structure detection.** Headings are recognised from the manual
 formatting (size, bold, numbering patterns) with rules, no AI. Their text is
-never changed — they only get a style. Where a line is unclear, the tool asks
-the user (chapter / subchapter / subheading / normal text) instead of guessing.
-Answers and outline corrections are saved in the book's settings, so a re-run
-asks nothing new.
+never changed — they only get a style. Where a line is unclear, the tool picks
+the most likely kind itself and lists every pick at the top of the analysis
+report ("Decisions the tool made"), so nothing blocks the run (changed
+2026-11-30; it used to ask first). A pick can be corrected (chapter /
+subchapter / subheading / normal text — on the web page or `book-susanne
+answer`); corrections are saved in the book's settings, so a re-run keeps them.
 
 **F5 — Sample pages.** A DOCX with a few pages — body text, a chart, an image
 and a table — in the agreed layout, before the whole book is formatted. The body
@@ -276,7 +278,7 @@ so `romans/` and `book_susanne/` stay independent (I3). Its code lives in its ow
 folder, `web/`, at the repo root (I6).
 - **Choose** — two options: **KDP romans** (the romance formatter in `romans/`) and **KDP susanne** (this tool).
 - **Upload** — the manuscript (DOCX); for KDP romans also the book details the romans formatter needs (title, subtitle, series, pen name).
-- **Questions** — KDP susanne asks its questions on the page (unclear headings, number conflicts, bold/italic differences) and runs one step at a time.
+- **Tool decisions** — KDP susanne decides unclear headings itself (changed 2026-11-30; see F4): one upload runs analysis and formatting in one go, the picks lead the report, and the book page shows them as corrections. The deeper delivery steps still run one at a time there.
 - **Report** — the report is published on the site: readable in the browser, and downloadable. KDP susanne: its PDF report (F9). KDP romans: the verification report, plus a separate button for the AI quality analysis (PDF; takes longer) (I7).
 - **Download** — the formatted manuscript files.
 
@@ -311,6 +313,7 @@ folder, `web/`, at the repo root (I6).
 - 2026-11-28 — **Language**: report and web page in English (I10).
 - 2026-11-28 — **Second-book proof later**: moved to Phase 3 (I11).
 - 2026-11-28 — **Client answers received**: all decided except the body text (Q14), which he chooses on the sample pages. Changes from our proposals: tables get all lines (Q12); only chapters start on a new page, subchapters get space (Q1); the one link is removed (Q22).
+- 2026-11-30 — **The tool decides unclear headings itself** (Marijke): uncertain lines no longer block a run with questions; the tool formats with its best pick and lists every pick at the top of the analysis report, where it can still be corrected (F4, F12). The web page's KDP susanne flow follows: one upload gives the analysis report and the formatted book; the list page shows every book with its input and both outputs.
 
 ## Open questions
 

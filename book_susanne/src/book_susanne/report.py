@@ -21,7 +21,7 @@ KIND_NAME = {
 HOW_NAME = {
     "rule": "by rule",
     "answered": "answered by you",
-    "uncertain": "uncertain — please answer",
+    "uncertain": "chosen by the tool",
 }
 
 CSS = """
@@ -74,8 +74,9 @@ def _decisions(a: dict[str, Any]) -> list[str]:
     n_unc = len(a["structure"]["uncertain"])
     if n_unc:
         out.append(
-            f"<b>{n_unc} lines</b> could be headings or normal text — the tool asks instead "
-            "of guessing. Please answer in <i>Headings → Questions</i>."
+            f"<b>{n_unc} lines</b> could be headings or normal text — the tool chose the most "
+            "likely kind for each (see <i>Decisions the tool made</i> at the top). A wrong pick "
+            "can be overridden; the next run keeps the correction."
         )
     third = [h for h in a["structure"]["headings"] if re.match(r"^\d+\.\d+\.\d+", h["text"])]
     if third:
@@ -127,6 +128,28 @@ def _decisions(a: dict[str, Any]) -> list[str]:
             "better files are needed for sharp print. See <i>Images</i>."
         )
     return out
+
+
+def _tool_choices(a: dict[str, Any]) -> str:
+    """The lines the tool was not sure about, with the pick it made — first
+    thing in the report, so a wrong pick is caught early."""
+    unc = a["structure"]["uncertain"]
+    if not unc:
+        return ""
+    rows = "".join(
+        f"<tr><td class='num'>{n + 1}</td><td>{_e(h['text'])}</td>"
+        f"<td><b>{KIND_NAME[h['kind']]}</b></td><td class='small'>{_e(h['reason'])}</td></tr>"
+        for n, h in enumerate(unc)
+    )
+    return (
+        f"<div class='box decide'><h3>Decisions the tool made — {len(unc)} "
+        f"line{'s' if len(unc) != 1 else ''}</h3>"
+        "<p class='small'>These lines could be headings or normal text; the tool chose the most "
+        "likely kind and formatted the book with it. Please check them — a wrong pick can be "
+        "corrected, and the next run keeps the correction.</p>"
+        "<table><tr><th class='num'>#</th><th>Line</th><th>Chosen</th><th>Why it was unsure</th>"
+        f"</tr>{rows}</table></div>"
+    )
 
 
 def _overview(a: dict[str, Any]) -> str:
@@ -194,16 +217,10 @@ def _headings(a: dict[str, Any]) -> str:
     unc = a["structure"]["uncertain"]
     q = ""
     if unc:
-        rows = "".join(
-            f"<tr><td class='num'>{n + 1}</td><td>{_e(h['text'])}</td><td class='small'>"
-            f"{_e(h['reason'])}</td><td class='small'>{KIND_NAME[h['kind']]}?</td></tr>"
-            for n, h in enumerate(unc)
-        )
         q = (
-            f"<h3>Questions — {len(unc)} lines</h3><p class='small'>For each line: chapter, part, "
-            "subchapter, subheading, or normal text? The answer is saved with the book, so the "
-            "next run asks nothing new.</p><table><tr><th class='num'>#</th><th>Line</th>"
-            f"<th>Why the tool isn't sure</th><th>Best guess</th></tr>{rows}</table>"
+            f"<p class='small'>{len(unc)} line{'s were' if len(unc) != 1 else ' was'} not decided "
+            "by a rule; the tool chose the most likely kind — see <i>Decisions the tool made</i> "
+            "on page 1.</p>"
         )
     rows = "".join(
         f"<tr><td class='lvl{h['level']}'>{_e(h['text'])}</td><td>{KIND_NAME[h['kind']]}</td>"
@@ -432,7 +449,7 @@ def render_html(a: dict[str, Any], round_name: str) -> str:
 <title>Layout analysis — {_e(title)}</title><style>{CSS}</style></head><body>
 <h1>Layout analysis</h1>
 <p class="sub">{_e(title)} · {_e(round_name)} · {_e(a["tool"]["date"][:10])}</p>
-{_overview(a)}{_headings(a)}{_toc(a)}{_images(a)}{_tables(a)}{_prepare(a)}{_inconsistencies(a)}{_rest(a)}
+{_tool_choices(a)}{_overview(a)}{_headings(a)}{_toc(a)}{_images(a)}{_tables(a)}{_prepare(a)}{_inconsistencies(a)}{_rest(a)}
 </body></html>"""
 
 

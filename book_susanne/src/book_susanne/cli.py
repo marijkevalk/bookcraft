@@ -134,7 +134,7 @@ def analyze(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
     click.echo(
         f"{out}\n  {c['chapters']} chapters, {c['subchapters']} subchapters, "
         f"{c['subheadings']} subheadings, {c['images']} images, {c['tables']} tables\n"
-        f"  {len(result['structure']['uncertain'])} questions · estimated "
+        f"  {len(result['structure']['uncertain'])} headings decided by the tool · estimated "
         f"{result['pages']['low']}–{result['pages']['high']} pages\n"
         f"  report: {out / ('report.html' if no_pdf else 'report.pdf')}"
     )
@@ -409,16 +409,16 @@ def _mark_reported(book: Book) -> None:
 
 
 def _ready(book: Book) -> tuple[Structure, dict[str, Any], dict[str, Any], Path]:
-    """A fresh analysis; refuses while a heading is undecided."""
+    """A fresh analysis. Where a line is uncertain the tool's best pick stands
+    (listed at the top of the report); a saved answer overrides it."""
     try:
         _doc, st, a, layout, manuscript = _analysed(book)
     except ProjectError as exc:
         raise click.ClickException(str(exc)) from exc
     if st.uncertain:
-        lines = "\n".join(f"  - {h.text}" for h in st.uncertain[:12])
-        raise click.ClickException(
-            f"{len(st.uncertain)} lines could be headings or normal text — answer them first "
-            f"(book-susanne answer …):\n{lines}"
+        click.echo(
+            f"{len(st.uncertain)} heading(s) decided by the tool — listed at the top of the "
+            "report; book-susanne answer … overrides a pick"
         )
     return st, a, layout, manuscript
 

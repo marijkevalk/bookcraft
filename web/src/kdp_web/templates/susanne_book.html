@@ -34,9 +34,6 @@
   <h2 style="margin-top:0">Next step</h2>
   {% if s.next == "analyze" %}
     <p>Analyse the manuscript.</p>{{ run("analyze", "Analyse") }}
-  {% elif s.next == "questions" %}
-    <p>The tool isn't sure about {{ s.questions|length }} line(s): heading or normal text? Answer
-    below, then run the analysis again.</p>
   {% elif s.next == "preview" %}
     <p>Make Delivery 1: the structure preview, three sample pages and the report.</p>
     {{ run("preview", "Make Delivery 1") }}
@@ -56,8 +53,11 @@
 </div>
 
 {% if s.questions %}
-<h2>Questions</h2>
+<h2>Heading decisions</h2>
 <form method="post" action="/susanne/{{ name }}/answers" class="card">
+  <p class="muted" style="margin-top:0">The tool wasn't sure about
+  {{ s.questions|length }} line(s) and chose the most likely kind itself — they're also listed
+  at the top of the analysis report. Wrong pick? Change it here and run the analysis again.</p>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <table>
   {% for q in s.questions %}
@@ -67,7 +67,7 @@
     </select></td></tr>
   {% endfor %}
   </table>
-  <button>Save the answers</button>
+  <button class="quiet">Save the corrections</button>
 </form>
 {% endif %}
 
@@ -91,7 +91,7 @@
 <h2>Other steps</h2>
 <div class="card">
   {{ run("analyze", "Analyse again", True) }}
-  {% if s.next not in ("analyze", "questions") %}{{ run("preview", "Make Delivery 1 again", True) }}{% endif %}
+  {% if s.next != "analyze" %}{{ run("preview", "Make Delivery 1 again", True) }}{% endif %}
   {% if 1 in s.approvals|map(attribute="delivery") %}{{ run("format", "Make Delivery 2 again", True) }}{% endif %}
 </div>
 

@@ -44,7 +44,11 @@ def test_analyze_writes_a_new_round_each_time(tmp_path: Path, manuscript: Path) 
         out = book_dir / "rounds" / f"round-00{n}"
         data = json.loads((out / "analysis.json").read_text())
         assert data["counts"]["chapters"] == 2
-        assert "Layout analysis" in (out / "report.html").read_text()
+        html = (out / "report.html").read_text()
+        assert "Layout analysis" in html
+        # The tool's picks for uncertain lines lead the report.
+        assert "Decisions the tool made" in html
+        assert html.index("Decisions the tool made") < html.index("What was done")
 
 
 def test_answers_are_saved_and_used(tmp_path: Path, manuscript: Path) -> None:
