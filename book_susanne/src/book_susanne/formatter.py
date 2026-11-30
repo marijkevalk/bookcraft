@@ -1146,6 +1146,12 @@ def _ebook_paragraphs(doc: Any, changes: Counter[str]) -> None:
             figure = new.find(f".//{qn('w:drawing')}") is not None and not _para_text(new).strip()
             if figure and any(st.name == "BS Figure" for st in doc.styles):
                 _set_style(new, doc, "BS Figure")
+            elif _is_attribution(new):
+                # a quote whose coloured name sat after a line break in the
+                # same paragraph: the split-off name stays bound to its quote
+                sp = ooxml.child(ooxml.ppr(cur), "w:spacing", ooxml.PPR_ORDER)
+                sp.set(qn("w:after"), "0")
+                ooxml.child(ooxml.ppr(cur), "w:keepNext", ooxml.PPR_ORDER)
             cur = new
 
 
