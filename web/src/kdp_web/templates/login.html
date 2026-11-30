@@ -8,6 +8,9 @@
 <form method="post" action="/login" class="card">
   <label for="password">Password</label>
   <input type="password" id="password" name="password" autocomplete="current-password" required autofocus>
+  <label style="display:flex;align-items:center;gap:7px;font-weight:400;font-size:.92rem;color:var(--muted)"><input type="checkbox" style="margin:0"
+    onchange="document.getElementById('password').type = this.checked ? 'text' : 'password'">
+    Show password</label>
   <button>Log in</button>
 </form>
 {% endif %}
