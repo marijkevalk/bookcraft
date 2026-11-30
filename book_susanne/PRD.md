@@ -382,7 +382,7 @@ Asked 2026-11-27, answered 2026-11-28. All values are in the spec table above.
 
 Found in the first manuscript; the report's page 1 lists them. Not yet asked.
 
-- **Q24 Third numbering level** — 4 headings are numbered 4.2.1–4.2.4 (14 pt bold). The specs name chapters (1) and subchapters (1.1) only: format them like subchapters, and do they go in the table of contents? — open
+- **Q24 Third numbering level** — 4 headings are numbered 4.2.1–4.2.4 (14 pt bold). The specs name chapters (1) and subchapters (1.1) only: format them like subchapters, and do they go in the table of contents? — **decided 2026-11-30 (Marijke):** subchapters, in the table of contents, as the manuscript's own typed contents lists them.
 - **Q25 Tables** — of 6 tables, 3 carry a figure caption ("Abbildung 5.1, 7.1, 8.1") and count as figures; 1 has no title; 2 are lists (abbreviations, glossary) that need none. So the list of tables would stay empty: keep them as figures, or add table titles to the manuscript? — open
 - **Q26 Caption without a number** — the questionnaire (4 images) has the caption "Abbildung: Fragebogen, …" without a number. Number it (adds text), or leave it out of the list of figures? — open
 - **Q27 Images** — 2 images have no caption (not numbered, not in the list of figures); 13 images are below 300 dpi at print size (220–265 dpi). Better files for those 13? — open
