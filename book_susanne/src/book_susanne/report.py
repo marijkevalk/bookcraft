@@ -175,7 +175,7 @@ def _overview(a: dict[str, Any]) -> str:
     if a["prepare"]["empty_paragraphs"]:
         info.append(
             f"{a['prepare']['empty_paragraphs']} empty paragraphs are used as spacing; "
-            "the styles take over their job."
+            "the styles take over their job (the title page keeps its own layout)."
         )
     stats = [
         (f"{c['words']:,}".replace(",", "."), "words"),
@@ -329,7 +329,8 @@ def _prepare(a: dict[str, Any]) -> str:
     lb = p["line_breaks"]
     where = "".join(f"<li class='small'>{_e(w)}</li>" for w in lb["where"])
     items = [
-        f"<b>{p['empty_paragraphs']}</b> empty paragraphs used as spacing — removed; the styles' spacing takes over.",
+        f"<b>{p['empty_paragraphs']}</b> empty paragraphs used as spacing — removed, except on "
+        "the title page, which keeps its own layout; elsewhere the styles' spacing takes over.",
         f"<b>{lb['count']}</b> manual line breaks in {lb['paragraphs']} paragraphs — kept in print"
         " (they can be deliberate); turned into paragraph breaks in the e-book.",
         f"<b>{p['page_breaks']}</b> manual page breaks — replaced by the agreed rule (each chapter on a new page).",

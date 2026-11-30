@@ -64,7 +64,7 @@ The Q numbers point to the client's answers below.
 | Unnumbered subheadings and example titles | 12 pt, bold, 12 pt before, no space before the following text (Q4) |
 | Examples and definitions | as now: bold title only, not numbered (Q5) |
 | Important points | existing bold and italic kept exactly; no new emphasis added (brief §2, §5) |
-| Table of contents | automatic; chapters and numbered subchapters; at the front after the imprint; titled "Inhaltsverzeichnis"; replaces the typed placeholder (Q6, Q7, Q8); page numbers right-aligned without dot leaders, in the lists too (2026-11-30, Marijke) |
+| Table of contents | automatic; chapters and numbered subchapters; at the front after the imprint; titled "Inhaltsverzeichnis"; replaces the typed placeholder (Q6, Q7, Q8); page numbers right-aligned without dot leaders, in the lists and in the e-book too (2026-11-30, Marijke) |
 | Lists of figures and tables | automatic; at the back; "Abbildungsverzeichnis" and "Tabellenverzeichnis" (Q8) |
 | Figure and table numbering | per chapter (3.1, 3.2 …), as in the manuscript (Q9) |
 | Captions | "Abbildung 3.1:" bold, caption text regular, 9 pt, under the figure; source lines ("Quelle: …") 8 pt (Q10) |
@@ -75,7 +75,7 @@ The Q numbers point to the client's answers below.
 | Sources list (Quellenverzeichnis) | 9 pt, hanging indent (Q15) |
 | Page numbers | bottom, outer corner, Arabic, counted from the title page, shown from chapter 1 on (Q17) |
 | Running heads | none (Q18) |
-| Front matter | title page on a right-hand page, imprint on its back in 9 pt, dedication on its own page; order unchanged (Q19) |
+| Front matter | title page on a right-hand page, kept exactly as the manuscript lays it out (blank lines and all — 2026-11-30, Marijke); imprint on its back in 9 pt, on one page including the Hinweis; dedication on its own page; order unchanged (Q19) |
 | Paperback vs hardcover | the same interior, unless KDP needs different hardcover margins (Q20) |
 | Links | default: black, no underline in print; clickable in the e-book. This manuscript's one link is removed (Q22) |
 
@@ -315,6 +315,7 @@ folder, `web/`, at the repo root (I6).
 - 2026-11-28 — **Client answers received**: all decided except the body text (Q14), which he chooses on the sample pages. Changes from our proposals: tables get all lines (Q12); only chapters start on a new page, subchapters get space (Q1); the one link is removed (Q22).
 - 2026-11-30 — **The tool decides unclear headings itself** (Marijke): uncertain lines no longer block a run with questions; the tool formats with its best pick and lists every pick at the top of the analysis report, where it can still be corrected (F4, F12). The web page's KDP susanne flow follows: one upload gives the analysis report and the formatted book; the list page shows every book with its input and both outputs.
 - 2026-11-30 — **Look and report tuned on the first full run** (Marijke): no dot leaders in the table of contents and the lists; chapters start 0.12 of a page down instead of a quarter (Q2 revised); a caption followed by a source line keeps with it, so figure + caption + source stay together; the delivery report starts with a results overview for the controller (verdict, key findings with counts, outcome per file, the files), then a page with every finding in detail, then the checks with details (F9 layout revised).
+- 2026-11-30 — **Front matter and TOC tuned, second round** (Marijke): the title page keeps the manuscript's own layout — its blank lines are no longer removed (0.3, 11.8, 13.2 adjusted); the imprint keeps together on one page including the Hinweis; the table of contents and the lists get page numbers in the e-book too (Word fills them on opening). The colon in the TOC after "Quellenverzeichnis:" comes from the manuscript's own heading — formatting-only means the tool won't remove it; the clean fix is in the manuscript.
 
 ## Open questions
 
@@ -409,7 +410,7 @@ Always listed in the report, with counts. Nothing else may differ.
 
 - **0.1** Heading styles applied — heading text unchanged.
 - **0.2** Paragraph and character styles applied; manual font, size and spacing replaced by styles. Emphasis (bold, italic, …) is never touched.
-- **0.3** Empty paragraphs used as spacing removed.
+- **0.3** Empty paragraphs used as spacing removed — except on the title page, which keeps the manuscript's own blank-line layout (2026-11-30, Marijke).
 - **0.4** Typed bullets and numbers get a list style — the typed characters themselves stay; nothing is converted to Word numbering.
 - **0.5** Manual line breaks turned into paragraph breaks **[ebook]**.
 - **0.6** Manual page breaks replaced by the agreed chapter-start rule.
@@ -573,7 +574,7 @@ Always listed in the report, with counts. Nothing else may differ.
   - **11.6.2** keep-lines-together on headings (a two-line heading never splits);
   - **11.6.3** widow and orphan control on body text.
 - **11.7 Leftover manual formatting** — font, size or spacing set by hand that overrides the styles is listed.
-- **11.8 Spacing** — no empty paragraphs used as spacing, except the agreed space between chapters.
+- **11.8 Spacing** — no empty paragraphs used as spacing, except the agreed space between chapters and the title page's own layout (0.3).
 - **11.9 Pages**:
   - **11.9.1** page numbers present, none on the title and imprint pages;
   - **11.9.2** odd pages on the right;
@@ -599,7 +600,7 @@ LibreOffice lays pages out slightly differently from Word, so 12.1–12.6 are a 
 ### 13. E-book [ebook]
 
 - **13.1 No print elements** — no page numbers, headers or footers.
-- **13.2 Clean paragraphs** — no manual line breaks, no empty paragraphs, no tabs used for indentation.
+- **13.2 Clean paragraphs** — no manual line breaks, no empty paragraphs (the title page excepted, 0.3), no tabs used for indentation.
 - **13.3 Links** — table of contents entries and internal references are clickable; external links use a valid address (http, https, mailto).
 - **13.4 Images** — inline, sized relative to the screen.
 - **13.5 No text boxes** — text boxes and floating shapes reported.

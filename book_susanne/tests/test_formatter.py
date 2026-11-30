@@ -91,6 +91,9 @@ def test_headings_toc_and_captions(formatted) -> None:
     # no dot leaders in the table of contents or the lists
     styles = zipfile.ZipFile(out).read("word/styles.xml").decode()
     assert 'w:leader="dot"' not in styles
+    # the title page keeps its blank-line layout; the checker does not count it
+    assert ps[0].text == "" and ps[1].text == "Ein Testbuch über Testen"
+    assert checker.spacing_paragraphs(out) == 0
 
 
 def test_one_page_number_per_footer(formatted) -> None:
@@ -239,6 +242,9 @@ def test_format_command(manuscript: Path, tmp_path: Path) -> None:
     assert not any(
         br.get(qn("w:type")) in (None, "textWrapping") for br in ebook.element.body.iter(qn("w:br"))
     )
+    # the e-book's table of contents has the page-number slot (Word fills it on opening)
+    toc_ps = [p for p in ebook.paragraphs if p.style.name.lower() in ("toc 1", "toc 2")]
+    assert toc_ps and all("\t" in p.text for p in toc_ps)
     # the space after a symbol that starts a new line stays (0.5)
     assert any(p.text == " die erste Art mit Pfeil davor." for p in ebook.paragraphs) or any(
         p.text.endswith(" die erste Art mit Pfeil davor.") for p in ebook.paragraphs

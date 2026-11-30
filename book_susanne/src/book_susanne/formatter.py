@@ -423,6 +423,7 @@ def setup_styles(
         after=4,
         line=None,
         align=WD_ALIGN_PARAGRAPH.LEFT,
+        keep_next=True,  # the imprint (incl. the Hinweis) stays on one page
     )
     roles["imprint"] = "BS Imprint"
     _para_style(
@@ -1279,7 +1280,7 @@ def _bookmark_id(doc: Any) -> int:
 
 
 def _toc_paragraphs(
-    doc: Any, instr: str, entries: list[tuple[str, str, str]], pages: dict[str, int], ebook: bool
+    doc: Any, instr: str, entries: list[tuple[str, str, str]], pages: dict[str, int]
 ) -> list[Any]:
     """The field and a pre-filled result: (style, text, bookmark) per entry.
 
@@ -1303,11 +1304,10 @@ def _toc_paragraphs(
             p.append(h)
             holder = h
         holder.append(ooxml.run(text))
-        if not ebook:
-            tab_run = OxmlElement("w:r")
-            tab_run.append(OxmlElement("w:tab"))
-            holder.append(tab_run)
-            holder.append(ooxml.run(str(pages.get(mark, "")) if mark else ""))
+        tab_run = OxmlElement("w:r")
+        tab_run.append(OxmlElement("w:tab"))
+        holder.append(tab_run)
+        holder.append(ooxml.run(str(pages.get(mark, "")) if mark else ""))
         if n == len(entries) - 1:
             p.append(ooxml.fld_char("end"))
         out.append(p)
@@ -1381,6 +1381,10 @@ def format_book(
             el.getparent().remove(el)
             continue
         if _is_empty(el):
+            if idx < first and not front_started:
+                # the title page keeps its blank-line layout (2026-11-30):
+                # the title and author sit where the manuscript puts them
+                continue
             el.getparent().remove(el)
             result.changes["0.3"] += 1
             continue
@@ -1560,12 +1564,13 @@ def format_book(
         _ebook_paragraphs(doc, result.changes)
     _fit_images(doc, layout, mode)
 
-    # table of contents (Q6–Q8): replaces the typed one, after its title
-    toc_instr = 'TOC \\o "1-2" \\h \\z \\u' + (" \\n" if ebook else "")
+    # table of contents (Q6–Q8): replaces the typed one, after its title;
+    # page numbers also in the e-book since 2026-11-30 (Word fills them on opening)
+    toc_instr = 'TOC \\o "1-2" \\h \\z \\u'
     entries = [
         ("toc 1" if lvl == 1 else "toc 2", txt, mark) for lvl, txt, mark in result.toc_entries
     ]
-    toc_ps = _toc_paragraphs(doc, toc_instr, entries, pages, ebook)
+    toc_ps = _toc_paragraphs(doc, toc_instr, entries, pages)
     if toc_anchor is None:
         # no typed table of contents: a generated title right before the book starts
         first_h1 = next(
@@ -1598,10 +1603,9 @@ def format_book(
         result.list_titles.append(title)
         block += _toc_paragraphs(
             doc,
-            f'TOC \\h \\z \\c "{label}"' + (" \\n" if ebook else ""),
+            f'TOC \\h \\z \\c "{label}"',
             [("table of figures", t, m) for t, m in items],
             pages,
-            ebook,
         )
         for p in block:
             final_sect.addprevious(p)

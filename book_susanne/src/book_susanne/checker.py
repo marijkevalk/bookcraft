@@ -1322,7 +1322,9 @@ def check_toc(
 
 def spacing_paragraphs(output: Path) -> int:
     """Empty paragraphs used as spacing: no text and nothing else in them (an
-    image, text box, equation, field or note mark counts as content)."""
+    image, text box, equation, field or note mark counts as content). The title
+    page — everything before the first styled paragraph — is exempt: it keeps
+    the manuscript's own blank-line layout (2026-11-30)."""
     root = _xml(output)
     objects = (
         _w("drawing"),
@@ -1334,9 +1336,14 @@ def spacing_paragraphs(output: Path) -> int:
         _w("footnoteReference"),
     )
     empty = 0
+    styled_seen = False
     for p_el in root.find(_w("body")).iter(_w("p")):
+        if p_el.find(f"{_w('pPr')}/{_w('pStyle')}") is not None:
+            styled_seen = True
         if "".join(x.text or "" for x in p_el.iter(_w("t"))).strip():
             continue
+        if not styled_seen:
+            continue  # title page
         if any(p_el.find(f".//{o}") is not None for o in objects):
             continue
         ps = p_el.find(f"{_w('pPr')}/{_w('pStyle')}")
@@ -1432,6 +1439,7 @@ def check_print_layout(output: Path, ctx: Context) -> list[Result]:
         1
         for p in d.paragraphs
         if p.direct_size
+        and p.text.strip()  # an empty paragraph shows no formatting (11.8 covers spacing)
         and not p.style.lower().startswith(("caption", "bs source", "bs gen", "title"))
         and p.size not in (20.0, 16.0)
         and norm(p.text) not in kept

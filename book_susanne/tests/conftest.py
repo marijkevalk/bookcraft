@@ -136,7 +136,8 @@ def make_manuscript(path: Path) -> Path:
     doc = Document()
     sec = doc.sections[0]
     sec.page_width, sec.page_height = Cm(15.24), Cm(22.86)
-    # title page
+    # title page — the blank line positions the title and must survive formatting
+    _para(doc, "", size=20)
     _para(doc, "Ein Testbuch über Testen", size=20)
     _para(doc, "Einfach erklärt", size=16)
     # imprint
