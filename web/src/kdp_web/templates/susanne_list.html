@@ -22,8 +22,8 @@ report and the formatted book. Only formatting — the text is never changed.</p
 {% for b in books %}
 <div class="card book">
   <div class="book-head">
-    <a class="book-name" href="/susanne/{{ b.name }}">{{ b.name }}</a>
-    {% if b.failed %}<span class="tag bad">failed — open the book</span>
+    <span class="book-name">{{ b.name }}</span>
+    {% if b.failed %}<span class="tag bad">failed</span>
     {% elif b.busy %}<span class="tag warn">working on it…</span>
     {% else %}<span class="tag ok">ready</span>{% endif %}
   </div>
@@ -44,8 +44,6 @@ report and the formatted book. Only formatting — the text is never changed.</p
       {% else %}<span class="muted">not yet</span>{% endif %}
     </div>
   </div>
-  <p class="muted" style="margin:.6em 0 0"><a href="/susanne/{{ b.name }}">Open the book</a> —
-  heading corrections, sample pages, deliveries and print PDFs.</p>
 </div>
 {% endfor %}
 {% endblock %}

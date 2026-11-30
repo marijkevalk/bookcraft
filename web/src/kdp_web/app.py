@@ -214,7 +214,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         src.write_bytes(data)
         job = jobs.submit(
             f"{slug}: new book — analysis report and formatted book",
-            f"/susanne/{slug}",
+            "/susanne",
             [
                 susanne("init", str(src), "--name", slug),
                 susanne("analyze", "--name", slug),
