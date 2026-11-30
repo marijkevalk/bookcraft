@@ -113,8 +113,8 @@ def test_new_book_runs_analysis_and_formats(client: TestClient, cfg: Config) -> 
     argv = [s["argv"] for s in job["steps"]]
     assert argv[0][-4:-1] == ["init", argv[0][-3], "--name"] or "init" in argv[0]
     assert argv[0][-2:] == ["--name", "test-buch"]
-    # One upload gives both outputs: the analysis report and the formatted book.
-    assert "analyze" in argv[1] and "preview" in argv[2]
+    # One upload, one delivery: the analysis report and the complete formatted book.
+    assert "analyze" in argv[1] and "format" in argv[2]
     assert all(s["cwd"].endswith("book_susanne") for s in job["steps"])
 
 

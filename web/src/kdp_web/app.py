@@ -218,7 +218,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             [
                 susanne("init", str(src), "--name", slug),
                 susanne("analyze", "--name", slug),
-                susanne("preview", "--name", slug),
+                susanne("format", "--name", slug),
             ],
         )
         return RedirectResponse(f"/jobs/{job}", status_code=303)

@@ -616,19 +616,18 @@ def approve(
 @click.option("--name")
 @click.option("--no-pdf", is_flag=True, help="skip LibreOffice and the PDF report (tests)")
 def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
-    """Step 4: paperback, hardcover and e-book DOCX + checks + report (Delivery 2)."""
+    """The formatted book: paperback, hardcover and e-book DOCX + checks + report.
+
+    One delivery (2026-11-30): no approval gate — the body text is the stored
+    choice (book-susanne approve … --body X) or else the profile's proposal."""
     book = _book(book_dir, name)
     settings = book.settings()
-    if not any(x.get("delivery") == 1 for x in settings.get("approvals") or []):
-        raise click.ClickException(
-            "Delivery 1 is not approved yet — book-susanne approve ROUND --by NAME --body B"
-        )
-    if not settings.get("body"):
-        raise click.ClickException(
-            "no body text chosen — book-susanne approve ROUND --by NAME --body B"
-        )
-    size, line = (float(x) for x in settings["body"])
     st, a, layout, manuscript = _ready(book)
+    if settings.get("body"):
+        size, line = (float(x) for x in settings["body"])
+    else:
+        prop = a["proposals"]["body"]
+        size, line = float(prop["size_pt"]), float(prop["line_pt"])
     removed_links = set(settings.get("removed_links") or [])
     swaps = _swaps(book)
     out = book.new_round()
@@ -721,9 +720,10 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             files,
             out.name.replace("-", " "),
             _title(a, manuscript),
-            "Delivery 2 — paperback, hardcover and e-book",
+            "The formatted book — e-book, paperback and hardcover",
             [
-                f"Body text {size:g} pt, {line:g} pt from line to line (approved choice).",
+                f"Body text {size:g} pt, {line:g} pt from line to line"
+                + (" (stored choice)." if settings.get("body") else " (profile default)."),
                 *_swap_notes(book),
                 *m_notes,
             ],

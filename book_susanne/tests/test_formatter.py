@@ -231,16 +231,11 @@ def test_format_command(manuscript: Path, tmp_path: Path) -> None:
     assert run.invoke(cli, ["init", str(manuscript), "--book", str(book)]).exit_code == 0
     for line, kind in ANSWERS.items():
         assert run.invoke(cli, ["answer", "--book", str(book), line, kind]).exit_code == 0
-    # Delivery 2 waits for the client's approval of Delivery 1 (brief §1, O6)
-    early = run.invoke(cli, ["format", "--book", str(book), "--no-pdf"])
-    assert early.exit_code != 0 and "not approved" in early.output
+    # One delivery (2026-11-30): format runs without an approval gate; the
+    # body text falls back to the profile's proposal (10.5 / 14)
     assert run.invoke(cli, ["preview", "--book", str(book), "--no-pdf"]).exit_code == 0
     bad = run.invoke(cli, ["approve", "--book", str(book), "round-009", "--by", "X"])
     assert bad.exit_code != 0  # not a delivery
-    ok = run.invoke(
-        cli, ["approve", "--book", str(book), "round-001", "--by", "Client", "--body", "B"]
-    )
-    assert ok.exit_code == 0, ok.output
     res = run.invoke(cli, ["format", "--book", str(book), "--no-pdf"])
     assert res.exit_code == 0, res.output
     out = book / "rounds" / "round-002"
