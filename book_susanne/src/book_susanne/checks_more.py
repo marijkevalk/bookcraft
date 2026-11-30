@@ -673,14 +673,18 @@ def _p_italic(p: Any) -> bool:
 
 
 def _p_coloured(p: Any) -> bool:
-    runs = _p_runs(p)
-    if not runs:
-        return False
-    for r in runs:
+    coloured = plain = 0
+    for r in p.iter(_w("r")):
+        text = "".join(t.text or "" for t in r.iter(_w("t")))
+        n = len(text.replace(" ", ""))
+        if not n:
+            continue
         c = r.find(f"{_w('rPr')}/{_w('color')}")
         if c is None or str(c.get(_w("val"))).lower() in ("000000", "auto"):
-            return False
-    return True
+            plain += n
+        else:
+            coloured += n
+    return coloured > plain
 
 
 def check_quote_blocks(output: Path) -> Result:

@@ -821,17 +821,21 @@ def _is_italic_para(el: Any) -> bool:
 
 
 def _is_coloured_para(el: Any) -> bool:
-    """Every text run has an explicit colour that is not black — the look the
-    manuscript gives a quote's attribution line."""
-    seen = False
+    """Most of the paragraph's text carries an explicit non-black colour — the
+    look the manuscript gives a quote's attribution line (a stray black run,
+    like a comma, does not change that)."""
+    coloured = plain = 0
     for r in el.iter(qn("w:r")):
-        if not "".join(t.text or "" for t in r.iter(qn("w:t"))).strip():
+        text = "".join(t.text or "" for t in r.iter(qn("w:t")))
+        n = len(text.replace(" ", ""))
+        if not n:
             continue
         c = r.find(f"{qn('w:rPr')}/{qn('w:color')}")
         if c is None or str(c.get(qn("w:val"))).lower() in ("000000", "auto"):
-            return False
-        seen = True
-    return seen
+            plain += n
+        else:
+            coloured += n
+    return coloured > plain
 
 
 def _is_attribution(el: Any) -> bool:
@@ -1695,6 +1699,29 @@ def format_book(
             sp.set(qn("w:after"), "0")
             ooxml.child(ooxml.ppr(prev_quote), "w:keepNext", ooxml.PPR_ORDER)
         prev_quote = el if not _is_attribution(el) else None
+
+    # the manuscript sometimes breaks one sentence over two paragraphs (a
+    # paste artefact): the first part ends without punctuation and the second
+    # starts lowercase. Visually they become one again — line distance, same
+    # page — while the text itself stays untouched (2026-11-30, Marijke)
+    terminal = (".", "!", "?", ":", "\u2026", "\u201c", "\u201d", '"', "\u00bb", "\u00ab", ";")
+    plain_ps = [
+        e
+        for e in doc.element.body.iterchildren()
+        if e.tag == qn("w:p") and e.find(f"{qn('w:pPr')}/{qn('w:pStyle')}") is None
+    ]
+    for n, sp_p in enumerate(plain_ps[:-1]):
+        a_txt = norm(_para_text(sp_p))
+        b_txt = norm(_para_text(plain_ps[n + 1]))
+        if not a_txt or not b_txt:
+            continue
+        if a_txt.endswith(terminal) or not b_txt[0].islower():
+            continue
+        if plain_ps[n + 1].getprevious() is not sp_p:
+            continue  # only directly adjacent paragraphs
+        fmt_a = Paragraph(sp_p, doc._body).paragraph_format
+        fmt_a.space_after = Pt(0)
+        fmt_a.keep_with_next = True
 
     # blank lines that end up right above a page break can only render as a
     # blank page: in the manuscript they filled ITS page size (A4), not ours.
