@@ -153,7 +153,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             if (d / "original" / "versions.json").exists()
             else []
         )
-        report = formatted = None
+        report = preview = ebook = None
         failed = False
         for r in sorted((d / "rounds").glob("round-*")) if (d / "rounds").exists() else []:
             failed = (r / "FAILED.txt").exists()
@@ -162,19 +162,19 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             if (r / "analysis.json").exists() and (r / "report.html").exists():
                 report = f"{r.name}/report.html"
             info = json.loads((r / "round.json").read_text()) if (r / "round.json").exists() else {}
-            if (
-                info.get("delivery") == 1
-                and not (r / "NOT_READY.txt").exists()
-                and (r / "Structure_Preview.docx").exists()
-            ):
-                formatted = f"{r.name}/Structure_Preview.docx"
+            if (r / "NOT_READY.txt").exists():
+                continue
+            if info.get("delivery") == 1 and (r / "Structure_Preview.docx").exists():
+                preview = f"{r.name}/Structure_Preview.docx"
+            elif info.get("delivery") == 2 and (r / "Ebook_Formatted.docx").exists():
+                ebook = f"{r.name}/Ebook_Formatted.docx"
         return {
             "name": d.name,
             "input": versions[-1]["file"] if versions else None,
             "report": report,
-            "formatted": formatted,
+            "formatted": ebook or preview,
             "failed": failed,
-            "busy": report is None and formatted is None and not failed,
+            "busy": report is None and preview is None and ebook is None and not failed,
         }
 
     @app.get("/susanne", response_class=HTMLResponse)

@@ -174,6 +174,13 @@ def test_list_page_shows_input_and_both_outputs(client: TestClient, cfg: Config)
         "/susanne/pe-buch/original/v001-manuskript.docx.exe",
     ):
         assert client.get(bad).status_code == 404, bad
+    # once Delivery 2 exists, the formatted-book link is the e-book
+    (d / "rounds" / "round-003").mkdir()
+    (d / "rounds" / "round-003" / "round.json").write_text(json.dumps({"delivery": 2}))
+    (d / "rounds" / "round-003" / "Ebook_Formatted.docx").write_bytes(_docx())
+    page = client.get("/susanne").text
+    assert "/susanne/pe-buch/rounds/round-003/Ebook_Formatted.docx" in page
+    assert "Structure_Preview.docx" not in page
 
 
 def test_steps_run_the_tool(client: TestClient, cfg: Config) -> None:
