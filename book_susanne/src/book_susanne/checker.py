@@ -201,6 +201,8 @@ class Context:
     swapped_images: dict[str, str] = field(default_factory=dict)
     # headings whose number gap became a tab for the hanging indent (0.15)
     number_tabs: set[str] = field(default_factory=set)
+    # headings whose trailing colon was removed on purpose (0.21): norm original text
+    colon_headings: set[str] = field(default_factory=set)
 
 
 # --------------------------------------------------------------------------- #
@@ -311,6 +313,8 @@ def _paras(stream: list[StreamPara], ctx: Context, original: bool) -> list[str]:
         if remove[norm(t)] > 0:
             remove[norm(t)] -= 1
             continue
+        if original and norm(t) in ctx.colon_headings:
+            t = t.rstrip().rstrip(":")  # the heading's trailing colon was removed (0.21)
         if ctx.mode == "ebook" and original and not p.list_item:
             out.extend(x for x in t.split("\n") if x.strip())
         elif not original and out and split_source(p.style) and ctx.mode != "ebook":

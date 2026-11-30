@@ -131,6 +131,22 @@ def _decisions(a: dict[str, Any]) -> list[str]:
     return out
 
 
+def _content_changes(a: dict[str, Any]) -> str:
+    """The one kind of text change the tool makes — its own box at the top of
+    page 1 (2026-11-30, Marijke): trailing colons removed from headings."""
+    colons = [h["text"] for h in a["structure"]["headings"] if h["text"].rstrip().endswith(":")]
+    if not colons:
+        return ""
+    items = "".join(f"<li>“{_e(t)}” → “{_e(t.rstrip().rstrip(':'))}”</li>" for t in colons)
+    return (
+        f"<div class='box decide'><h3>Content changes — {len(colons)} "
+        f"heading{'s' if len(colons) != 1 else ''}</h3>"
+        "<p class='small'>The only text the tool changes: a trailing colon on a chapter or "
+        "subheading is removed, in the book and in its table of contents (0.21).</p>"
+        f"<ul>{items}</ul></div>"
+    )
+
+
 def _tool_choices(a: dict[str, Any]) -> str:
     """The lines the tool was not sure about, with the pick it made — first
     thing in the report, so a wrong pick is caught early."""
@@ -451,7 +467,7 @@ def render_html(a: dict[str, Any], round_name: str) -> str:
 <title>Layout analysis — {_e(title)}</title><style>{CSS}</style></head><body>
 <h1>Layout analysis</h1>
 <p class="sub">{_e(title)} · {_e(round_name)} · {_e(a["tool"]["date"][:10])}</p>
-{_tool_choices(a)}{_overview(a)}{_headings(a)}{_toc(a)}{_images(a)}{_tables(a)}{_prepare(a)}{_inconsistencies(a)}{_rest(a)}
+{_content_changes(a)}{_tool_choices(a)}{_overview(a)}{_headings(a)}{_toc(a)}{_images(a)}{_tables(a)}{_prepare(a)}{_inconsistencies(a)}{_rest(a)}
 </body></html>"""
 
 
@@ -664,6 +680,7 @@ def render_delivery_html(
 <h1>{_e(what)}</h1>
 <p class="sub">{_e(title_line)} · {_e(round_name)} · {_e(a["tool"]["date"][:10])}</p>
 {gate_box}
+{_content_changes(a)}
 <div class="box decide"><h3>What the checker found</h3>{found}</div>
 <div class="grid">{grid}</div>
 {_outcome_table(sets)}

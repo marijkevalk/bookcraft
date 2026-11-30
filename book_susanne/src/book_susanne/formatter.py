@@ -52,6 +52,7 @@ class FormatResult:
     split_sources: set[str] = field(default_factory=set)  # caption sources now their own line
     list_titles: list[str] = field(default_factory=list)  # lists of figures/tables at the back
     changes: Counter[str] = field(default_factory=Counter)  # allowed change id → count (PRD 0.x)
+    colon_headings: set[str] = field(default_factory=set)  # norm original text, ":" stripped (0.21)
 
 
 # --------------------------------------------------------------------------- #
@@ -1489,6 +1490,20 @@ def format_book(
                 after_front_title = True
                 continue
             prev_quote = None
+            if text.endswith(":"):
+                # a trailing colon on a heading is removed, in the book and so
+                # in its table of contents (0.21; 2026-11-30, Marijke) — the
+                # checker is told, and the report lists it on page 1
+                for t_el in reversed([t for t in el.iter(qn("w:t")) if t.text]):
+                    stripped = t_el.text.rstrip()
+                    if stripped.endswith(":"):
+                        t_el.text = stripped[:-1]
+                        result.colon_headings.add(text)
+                        result.changes["0.21"] += 1
+                        text = norm(_para_text(el))
+                        break
+                    if stripped:
+                        break
             style = {"chapter": "h1", "part": "h1", "subchapter": "h2", "subheading": "h3"}[h.kind]
             _set_style(el, doc, roles[style])
             level = {"h1": 1, "h2": 2, "h3": 3}[style]

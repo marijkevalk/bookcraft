@@ -106,6 +106,39 @@ def test_one_page_number_per_footer(formatted) -> None:
         assert footer._element.find(qn("w:sdt")) is None  # Word's own block is gone
 
 
+def test_trailing_colon_removed_from_heading(manuscript: Path, tmp_path: Path) -> None:
+    from docx.shared import Pt
+
+    doc = Document(str(manuscript))
+    p = doc.add_paragraph()
+    r = p.add_run("Noch ein Punkt:")
+    r.bold = True
+    r.font.size = Pt(12)
+    txt = doc.add_paragraph("Etwas Text unter dem Punkt.")
+    anchor = next(q for q in doc.paragraphs if q.text == "Wichtig ist dies")
+    anchor._p.addnext(txt._p)
+    anchor._p.addnext(p._p)
+    src = tmp_path / "m.docx"
+    doc.save(str(src))
+    layout = load_profile()
+    st = structure.detect(docxread.read(src), layout["labels"]["de"], ANSWERS)
+    out = tmp_path / "out.docx"
+    res = formatter.format_book(src, out, st, layout, "print")
+    assert "Noch ein Punkt:" in res.colon_headings and res.changes["0.21"] == 1
+    assert (3, "Noch ein Punkt") in res.headings
+    assert all(p.text != "Noch ein Punkt:" for p in Document(str(out)).paragraphs)
+    ctx = checker.Context(
+        "print",
+        layout,
+        removed_paragraphs=res.removed_paragraphs,
+        number_tabs=res.number_tabs,
+        colon_headings=res.colon_headings,
+    )
+    results = checker.run(src, out, ctx, res.headings, res.styled)
+    failed = [(r.id, r.detail) for r in results if r.status == checker.FAILED]
+    assert not failed
+
+
 def test_title_page_and_inline_image(formatted) -> None:
     _, out, _, _, _ = formatted
     doc = Document(str(out))

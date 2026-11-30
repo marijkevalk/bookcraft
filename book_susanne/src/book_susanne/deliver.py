@@ -68,6 +68,7 @@ def changes(res: formatter.FormatResult, mode: str) -> list[tuple[str, str, int]
         ),
         ("0.14", "Line breaks at the start or end of a paragraph removed", c["0.14"]),
         ("0.20", "Stray spaces at the start or end of a paragraph removed", c["0.20"]),
+        ("0.21", "Trailing colon removed from a heading", c["0.21"]),
         ("0.15", "Subchapter numbers followed by a tab (hanging indent)", len(res.number_tabs)),
         ("0.16", "Caption sources and images on their own line", c["0.16"]),
         (
@@ -196,6 +197,7 @@ def print_checks(
         removed_links=removed_links,
         number_tabs=res.number_tabs,
         swapped_images=res.swapped,
+        colon_headings=res.colon_headings,
     )
     results = _common(manuscript, built.docx, res, a, layout, ctx, built.pdf is not None)
     results += checker.check_print_layout(built.docx, ctx)
@@ -251,6 +253,7 @@ def ebook_checks(
         removed_paragraphs=res.removed_paragraphs,
         removed_links=removed_links,
         swapped_images=res.swapped,
+        colon_headings=res.colon_headings,
     )
     results = _common(manuscript, out, res, a, layout, ctx, rendered=True)
     again = work / "_again_ebook.docx"
