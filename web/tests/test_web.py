@@ -176,11 +176,17 @@ def test_list_page_shows_input_and_both_outputs(client: TestClient, cfg: Config)
         assert client.get(bad).status_code == 404, bad
     # once Delivery 2 exists, the formatted-book link is the e-book
     (d / "rounds" / "round-003").mkdir()
-    (d / "rounds" / "round-003" / "round.json").write_text(json.dumps({"delivery": 2}))
+    (d / "rounds" / "round-003" / "round.json").write_text(
+        json.dumps({"delivery": 2, "date": "2026-11-30T15:45:00+00:00"})
+    )
     (d / "rounds" / "round-003" / "Ebook_Formatted.docx").write_bytes(_docx())
     page = client.get("/susanne").text
     assert "/susanne/pe-buch/rounds/round-003/Ebook_Formatted.docx" in page
     assert "Structure_Preview.docx" not in page
+    # the download name carries the round's date and time
+    res = client.get("/susanne/pe-buch/rounds/round-003/Ebook_Formatted.docx")
+    assert res.status_code == 200
+    assert "Ebook_Formatted_2026-11-30_15-45.docx" in res.headers["content-disposition"]
 
 
 def test_steps_run_the_tool(client: TestClient, cfg: Config) -> None:

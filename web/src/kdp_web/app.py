@@ -413,7 +413,20 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         d = book_dir(name)
         if d is None or not re.fullmatch(r"round-\d{3}", round_name) or not FILE.match(filename):
             return HTMLResponse("Not found", status_code=404)
-        return _serve(d / "rounds" / round_name / filename, d)
+        p = d / "rounds" / round_name / filename
+        # a downloaded book file carries the round's date and time in its name,
+        # so downloads from different rounds stay apart (2026-11-30, Marijke)
+        download = None
+        if filename.endswith(".docx"):
+            rj = p.parent / "round.json"
+            try:
+                when = json.loads(rj.read_text()).get("date", "")[:16]
+            except (OSError, ValueError):
+                when = ""
+            if when:
+                stamp = when.replace("T", "_").replace(":", "-")
+                download = f"{filename[: -len('.docx')]}_{stamp}.docx"
+        return _serve(p, d, download)
 
     @app.get("/susanne/{name}/original/{filename}")
     def susanne_original(request: Request, name: str, filename: str) -> Response:
@@ -559,7 +572,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             return back("/", "No such step.")
         return page(request, "job.html", job=job)
 
-    def _serve(path: Path, root: Path) -> Response:
+    def _serve(path: Path, root: Path, download_name: str | None = None) -> Response:
         try:
             path = path.resolve(strict=True)
             path.relative_to(root.resolve())
@@ -575,7 +588,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
                 media_type="application/pdf",
                 headers={"Content-Disposition": f'inline; filename="{path.name}"'},
             )
-        return FileResponse(path, filename=path.name)
+        return FileResponse(path, filename=download_name or path.name)
 
     @app.middleware("http")
     async def headers(request: Request, call_next: Any) -> Response:
