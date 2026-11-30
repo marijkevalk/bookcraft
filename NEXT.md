@@ -1,48 +1,47 @@
-# Where we left off (2026-11-30)
+# Where we left off (2026-11-30, end of day)
 
-The web page is online and pe-buch is fully formatted. Read this first when picking
-the work back up.
+The web page is online, the workflow is one delivery, and pe-buch is formatted
+to Marijke's taste (round-011, gate OK). Read this first when picking back up.
 
 ## State
 
-- Live release `9732460`, deploy routine healthy (log `/var/log/bookcraft-deploy.log`).
-- **Web page online** (2026-11-30): all of `web/SETUP.md` done — DNS A `kdp-formatter`,
-  the `kdpweb` user, the login phrase, the `kdp-web` systemd service (port 8095, active),
-  the Caddy block (backup `Caddyfile.bak-20261130-034245`). https://kdp-formatter.marijkevalk.nl
-  answers 200. Zone backup in `/root/opus/data/dns-backups/`.
-- **KDP susanne redesign live**: modern look; upload → analysis report + formatted book;
-  uncertain headings decided by the tool, picks at the top of the report (PRD F4).
-- **Book workflow page hidden for now** (Marijke, 2026-11-30): the overview card is all
-  there is; `/susanne/<name>` still works by URL (approve/Delivery-2/print-pdf live there)
-  but nothing links to it.
-- **pe-buch formatted through Delivery 2** (round-007, gate OK): `Ebook_Formatted.docx`
-  (the one Marijke wants for now) + paperback (135 pp) + hardcover. The four `4.2.x`
-  headings were answered as subchapter to match the book's own TOC (22 tool picks remain).
-  Delivery 1 (round-006) recorded as approved by Marijke, body A (11 pt / 16 pt).
-
-## Known manuscript issues (client-side, non-blocking)
-
-- 13 images below 300 dpi at print size (print files only; e-book unaffected) — swap
-  sharper files via `book-susanne swap-image` / the hidden book page.
-- 1 image without a caption (chapter 5).
-- E-book navigation: chapters 3 and 5 jump chapter → subheading (level skip), as in
-  the manuscript.
+- Live release `bfecd28`, deploy routine healthy (log `/var/log/bookcraft-deploy.log`).
+- **Web page online**: all of `web/SETUP.md` done; https://kdp-formatter.marijkevalk.nl
+  answers 200. Caddy backup `Caddyfile.bak-20261130-034245`; zone backup in
+  `/root/opus/data/dns-backups/`.
+- **One delivery** (PRD decision 2026-11-30): the two-delivery stop-and-wait from the
+  client's AI brief is dropped. Upload = analyze → format; `format` needs no approval
+  (body = stored choice or profile proposal). `preview`/`approve` remain optional;
+  print PDFs still need the stored approval. Book workflow page stays hidden.
+- **A long day of look & report tuning on the first real book** (all in PRD Decisions,
+  2026-11-30): safe heading picks (uncertain bold line → text, listed for correction);
+  front matter + italic blank lines (letters) keep the manuscript layout; indents kept;
+  list items keep breaks in the e-book; list spacing streamlined; quote attribution
+  binds to its quote; tables vertically centred, numbers right-aligned per column;
+  TOC/lists without dot leaders, with page numbers also in the e-book, hanging indent
+  in the lists; chapter start 0.12 page (also e-book); stray edge spaces removed (0.20);
+  trailing heading colons removed + announced in a "Content changes" box (0.21);
+  report restructured (overview → findings detail → checks) + Word-breaks list.
+- **pe-buch round-011**: 136 pp, 320 passed, gate OK. Remaining failures are
+  manuscript-side: 13 images < 300 dpi (print only), 1 image without caption (ch. 5),
+  2 heading-level skips (e-book nav). TOC colon ("Quellenverzeichnis:") is now removed
+  by 0.21.
 
 ## Next steps
 
-1. Show the e-book to Susanne/the client; corrections to heading picks via
-   `book-susanne answer` (or unhide the book page).
-2. Print PDFs (Delivery 3) when the print files matter: needs Delivery 2 approval first.
+1. Marijke checks the e-book + report of round-011; corrections via `book-susanne
+   answer` or the hidden book page (`/susanne/pe-buch`).
+2. Client-side: sharper images for print, caption for the chapter-5 image.
 
 ## Good to know
 
-- Run `book-susanne` by hand as `sudo -u kdpweb …` with HOME=/srv/bookcraft/web-home,
-  BOOK_SUSANNE_LO_PROFILE=/srv/bookcraft/web-home/lo-profile (else LibreOffice fails);
-  full recipe in `/tmp/claude-0/kdp-pebuch-full.sh` while it survives.
-- KDP romans' AI analysis on the web page needs a Claude login for the `kdpweb` user;
-  without it that one button fails (the formatting doesn't).
+- Run `book-susanne` by hand as `sudo -u kdpweb …` with HOME=/srv/bookcraft/web-home
+  and BOOK_SUSANNE_LO_PROFILE=/srv/bookcraft/web-home/lo-profile (else LibreOffice
+  fails); recipe in `/tmp/claude-0/kdp-pebuch-rerun.sh` while it survives.
+- KDP romans' AI analysis needs a Claude login for `kdpweb`; its card is marked
+  "under construction" on the home page.
 - Why a release failed its smoke test: `/var/log/bookcraft-deploy.log` and
   `/srv/bookcraft/state/book-susanne-errors.log`.
-- Not built: 10.2 (are outside links reachable — optional, needs the internet).
+- Not built: 10.2 (outside links reachable — optional, needs the internet).
 - The Hostinger token was echoed into a chat transcript on 2026-11-30 (paste mishap) —
   rotate it at Hostinger when convenient.
