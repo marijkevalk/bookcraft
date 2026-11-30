@@ -19,7 +19,7 @@ body:
   # shown side by side on the sample pages (Q14): [size, line-to-line]
   variants: [[11, 16], [10.5, 14], [11, 15]]
 
-chapter: {size_pt: 18, bold: true, align: left, new_page: true, start_offset_page: 0.25}
+chapter: {size_pt: 18, bold: true, align: left, new_page: true, start_offset_page: 0.12}
 subchapter: {size_pt: 14, bold: true, before_pt: 18, after_pt: 8, hanging_indent: true}
 subheading: {size_pt: 12, bold: true, before_pt: 12, after_pt: 0}
 caption: {size_pt: 9, label_bold: true, source_size_pt: 8, position: below}

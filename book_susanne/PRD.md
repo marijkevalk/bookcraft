@@ -59,12 +59,12 @@ The Q numbers point to the client's answers below.
 | Font | Source Sans Pro for every part of the book — headings, captions, footnotes, tables, table of contents, page numbers (Q16). The manuscript already uses it under exactly that name. Equations, symbols and text inside chart images stay as they are |
 | Body text | chosen on the sample pages (Q14). Proposal 10.5 pt, exactly 14 pt line to line, justified, German hyphenation. The manuscript now: 11 pt, 16.0 pt line to line |
 | Paragraph spacing | 8 pt after |
-| Chapters (1, 2 … X) | 18 pt, bold, left-aligned; each starts on a new page, about a quarter page down (Q1, Q2). Unnumbered parts at chapter level (dedication, table of contents, sources, the lists) also start on a new page |
+| Chapters (1, 2 … X) | 18 pt, bold, left-aligned; each starts on a new page, slightly down (0.12 page; Q1, Q2 — changed from a quarter page 2026-11-30, Marijke: too deep). Unnumbered parts at chapter level (dedication, table of contents, sources, the lists) also start on a new page |
 | Numbered subchapters (1.1 …) | 14 pt, bold; no new page — 18 pt before (more than one blank line, as asked: "mind. Blank"), 8 pt after the whole heading; a two-line heading's second line aligned under the text (Q1, Q3) |
 | Unnumbered subheadings and example titles | 12 pt, bold, 12 pt before, no space before the following text (Q4) |
 | Examples and definitions | as now: bold title only, not numbered (Q5) |
 | Important points | existing bold and italic kept exactly; no new emphasis added (brief §2, §5) |
-| Table of contents | automatic; chapters and numbered subchapters; at the front after the imprint; titled "Inhaltsverzeichnis"; replaces the typed placeholder (Q6, Q7, Q8) |
+| Table of contents | automatic; chapters and numbered subchapters; at the front after the imprint; titled "Inhaltsverzeichnis"; replaces the typed placeholder (Q6, Q7, Q8); page numbers right-aligned without dot leaders, in the lists too (2026-11-30, Marijke) |
 | Lists of figures and tables | automatic; at the back; "Abbildungsverzeichnis" and "Tabellenverzeichnis" (Q8) |
 | Figure and table numbering | per chapter (3.1, 3.2 …), as in the manuscript (Q9) |
 | Captions | "Abbildung 3.1:" bold, caption text regular, 9 pt, under the figure; source lines ("Quelle: …") 8 pt (Q10) |
@@ -314,6 +314,7 @@ folder, `web/`, at the repo root (I6).
 - 2026-11-28 — **Second-book proof later**: moved to Phase 3 (I11).
 - 2026-11-28 — **Client answers received**: all decided except the body text (Q14), which he chooses on the sample pages. Changes from our proposals: tables get all lines (Q12); only chapters start on a new page, subchapters get space (Q1); the one link is removed (Q22).
 - 2026-11-30 — **The tool decides unclear headings itself** (Marijke): uncertain lines no longer block a run with questions; the tool formats with its best pick and lists every pick at the top of the analysis report, where it can still be corrected (F4, F12). The web page's KDP susanne flow follows: one upload gives the analysis report and the formatted book; the list page shows every book with its input and both outputs.
+- 2026-11-30 — **Look and report tuned on the first full run** (Marijke): no dot leaders in the table of contents and the lists; chapters start 0.12 of a page down instead of a quarter (Q2 revised); a caption followed by a source line keeps with it, so figure + caption + source stay together; the delivery report starts with a results overview for the controller (verdict, key findings with counts, outcome per file, the files), then a page with every finding in detail, then the checks with details (F9 layout revised).
 
 ## Open questions
 
@@ -339,7 +340,7 @@ Asked 2026-11-27, answered 2026-11-28. All values are in the spec table above.
 
 **A. Chapters and headings**
 - **Q1 Between chapters** — **decided:** chapters with one number (1 … X) start on a new page; numbered subchapters (1.1 …) don't — only space, at least one blank line ("Große Kapitel … bitte neue Seite, kleiner Kapitel … nur mit Abstand mind. Blank").
-- **Q2 Chapter titles** — **decided:** left-aligned, chapter starting about a quarter page down.
+- **Q2 Chapter titles** — **decided:** left-aligned, chapter starting a little down the page (0.12; a quarter page until 2026-11-30 — too deep, Marijke).
 - **Q3 Numbered subchapters** — **decided:** 18 pt before; two-line headings with the second line under the text.
 - **Q4 Unnumbered subheadings and example titles** — **decided:** 12 pt before.
 - **Q5 Examples and definitions** — **decided:** as now, bold title only, no numbers.
@@ -424,7 +425,7 @@ Always listed in the report, with counts. Nothing else may differ.
 - **0.16** Captions on their own lines: a source after a line break inside a caption becomes its own line in the source style, and an image at the start of a caption's paragraph becomes its own figure paragraph. They look the same; the list of figures then shows only the caption, not its source.
 - **0.17** Caption label bold, caption text regular (Q10); table header rows bold (Q12).
 - **0.18** Link styling (blue, underlined) removed in the print versions — the words stay; in the e-book links stay clickable (Q22).
-- **0.19** An empty spacer line of fixed height before each chapter in print — it puts the chapter title a quarter down the page (LibreOffice ignores space before a paragraph at the top of a page).
+- **0.19** An empty spacer line of fixed height before each chapter in print — it puts the chapter title 0.12 of a page down (LibreOffice ignores space before a paragraph at the top of a page).
 
 ### 1. Text — content identical
 
@@ -645,13 +646,22 @@ Inconsistencies in the *formatting* are reported (inconsistencies in the *conten
 
 ### The report — one PDF per delivery (F9)
 
-Page 1 is the overview (items 1, 2 and 6 in short); the details follow.
+Layout revised 2026-11-30 (Marijke): the report leads with what the controller
+needs, the details follow on their own pages.
 
-1. **Summary** — what was done, the files that go out with their page counts (14.6), and the passed / failed / not run counts.
-2. **Failed and not run** — first, with details and locations.
-3. **Headings** — the full table: level, text, how sure the tool is (by rule / answered by the user / uncertain — 3.1).
-4. **Findings** — the analysis (F3): inventory, formatting inconsistencies (15), the typed table of contents compared with the headings (4.7), image advice, proposed deviations. Mostly in Delivery 1.
-5. **Changes made on purpose** — with counts (section 0); manual changes by the user under their own heading (F13).
-6. **Remaining technical issues** — anything that still needs a decision.
-7. **Passed** — one line per check.
-8. **Settings and tool version** used for this delivery.
+1. **Results overview** (page 1) — the verdict (ready to send or not), the key
+   findings with counts (e.g. "13 images below 300 dpi", "22 headings chosen by
+   the tool"), the outcome per file (passed / failed / not run, with what
+   failed named), and the files that go out with their page counts (14.6).
+2. **The findings in detail** (own page) — everything the overview counted,
+   item by item: every tool-chosen heading with its reason, every image below
+   300 dpi with its dpi, every image without a caption, every other failed
+   check with its full item list.
+3. **Checks with details** (own page) — the result of every check per file,
+   failed and not run first, with details and locations; preceded by the
+   changes made on purpose, with counts (section 0; manual changes by the
+   user under their own heading, F13).
+4. **Appendix** — the full heading table (how sure the tool is of each — 3.1),
+   the analysis findings (F3: inventory, formatting inconsistencies, the typed
+   table of contents compared with the headings, image advice), and the
+   settings and tool version used for this delivery.

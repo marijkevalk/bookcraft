@@ -86,6 +86,11 @@ def test_headings_toc_and_captions(formatted) -> None:
     assert ps[n + 1].text == "Quelle: Eigene Darstellung"
     assert ps[n + 1].style.name == "BS Caption Source"
     assert "Quelle: Eigene Darstellung" in res.split_sources
+    # the caption keeps with its source line, so the image block never splits
+    assert ps[n].paragraph_format.keep_with_next is True
+    # no dot leaders in the table of contents or the lists
+    styles = zipfile.ZipFile(out).read("word/styles.xml").decode()
+    assert 'w:leader="dot"' not in styles
 
 
 def test_one_page_number_per_footer(formatted) -> None:
@@ -170,6 +175,10 @@ def test_preview_command(manuscript: Path, tmp_path: Path) -> None:
     assert all(c["detail"] for c in not_run)  # always says why
     html = (out / "report.html").read_text()
     assert "Ready to send" in html and "Structure_Preview.docx" in html
+    # the report leads with the overview, then the findings, then the checks
+    order = ["What the checker found", "Outcome per file", "The findings in detail", "Checks —"]
+    positions = [html.index(s) for s in order]
+    assert positions == sorted(positions)
 
 
 def test_body_choice() -> None:

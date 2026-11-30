@@ -505,6 +505,79 @@ original. <b>[gate]</b> checks are about the content: if one fails, nothing goes
 """
 
 
+def _outcome_table(sets: list[tuple[str, list[Any]]]) -> str:
+    """Page 1: per file, what is good and what is not — at a glance."""
+    rows = ""
+    for name, rs in sets:
+        failed = [r for r in rs if r.status == "failed"]
+        n_pass = sum(1 for r in rs if r.status == "passed")
+        n_nr = sum(1 for r in rs if r.status == "not run")
+        tag = (
+            "<span class='tag okk'>good</span>"
+            if not failed
+            else f"<span class='tag low'>{len(failed)} to look at</span>"
+        )
+        what = (
+            "<br>".join(f"{_e(r.id)} {_e(r.title)}: {_e(r.detail)}" for r in failed)
+            or "everything that ran passed"
+        )
+        rows += (
+            f"<tr><td><b>{_e(name)}</b></td><td>{tag}</td><td class='num'>{n_pass}</td>"
+            f"<td class='num'>{len(failed)}</td><td class='num'>{n_nr}</td>"
+            f"<td class='small'>{what}</td></tr>"
+        )
+    return f"""
+<h3>Outcome per file</h3>
+<table><tr><th>File</th><th>Result</th><th class="num">Passed</th><th class="num">Failed</th>
+<th class="num">Not run</th><th>What to look at</th></tr>{rows}</table>
+"""
+
+
+def _bad_images(a: dict[str, Any]) -> str:
+    bad = [i for i in a["images"] if i["status"] == "low" or not i["caption"]]
+    if not bad:
+        return ""
+    rows = "".join(
+        f"<tr><td class='num'>{i['n']}</td><td>{_e(i['caption'] or '— no caption')}</td>"
+        f"<td class='small'>{_e(i['where'])}</td>"
+        f"<td><span class='tag {'low' if i['status'] == 'low' else 'uncertain'}'>"
+        f"{_e(i['dpi'] or '—')} dpi</span></td><td class='small'>{_e(i['advice'])}</td></tr>"
+        for i in bad
+    )
+    return f"""
+<h3>Images to look at — {len(bad)}</h3>
+<p class="small">Below {a["min_image_dpi"]} dpi at print size, or without a caption (an image
+without a caption gets no number and is not in the list of figures). The full image table is
+in the appendix.</p>
+<table><tr><th class="num">#</th><th>Caption</th><th>Where</th><th>Resolution</th><th>Advice</th>
+</tr>{rows}</table>
+"""
+
+
+def _findings_detail(a: dict[str, Any], sets: list[tuple[str, list[Any]]], notes: list[str]) -> str:
+    """Own page: every item behind the counts on page 1, nothing summarised."""
+    parts = [
+        "<h2 class='pb'>The findings in detail</h2>",
+        "<p>Each finding from the overview, item by item.</p>",
+        _tool_choices(a),
+        _bad_images(a),
+    ]
+    groups: dict[tuple[str, str, str, tuple[str, ...]], list[str]] = {}
+    for name, rs in sets:
+        for r in rs:
+            if r.status == "failed":
+                groups.setdefault((r.id, r.title, r.detail, tuple(r.items)), []).append(name)
+    for (rid, rtitle, detail, items), names in groups.items():
+        lis = "".join(f"<li class='small'>{_e(i)}</li>" for i in items)
+        parts.append(
+            f"<h3>{_e(rid)} {_e(rtitle)} — {_e(', '.join(names))}</h3>"
+            f"<p>{_e(detail)}</p>" + (f"<ul>{lis}</ul>" if lis else "")
+        )
+    if notes:
+        parts.append("<h3>Notes</h3><ul>" + "".join(f"<li>{_e(n)}</li>" for n in notes) + "</ul>")
+    return "".join(parts)
+
+
 def _changes_section(changes: list[tuple[str, str, int]]) -> str:
     if not changes:
         return ""
@@ -513,7 +586,7 @@ def _changes_section(changes: list[tuple[str, str, int]]) -> str:
         for i, t, n in changes
     )
     return f"""
-<h2>What the tool changed</h2>
+<h2 class="pb">What the tool changed</h2>
 <p>Only the changes the check list allows (PRD Appendix A, section 0). Everything else is
 exactly the original — the checks below prove it.</p>
 <table><tr><th class="num">#</th><th>Change</th><th class="num">Count</th></tr>{rows}</table>
@@ -552,18 +625,13 @@ def render_delivery_html(
         )
         + "</ul></div>"
     )
-    decisions = _decisions(a) + [_e(n) for n in notes]
-    for name, rs in sets:
-        other_failed = [r for r in rs if r.status == "failed" and not r.gate]
-        if other_failed:
-            decisions.append(
-                f"<b>Checks to look at ({_e(name)}):</b> "
-                + ", ".join(f"{_e(r.id)} {_e(r.title)}" for r in other_failed)
-            )
-    dec = (
-        ("<ul>" + "".join(f"<li>{d}</li>" for d in decisions) + "</ul>")
+    decisions = _decisions(a)
+    found = (
+        "<ul>"
+        + "".join(f"<li>{d}</li>" for d in decisions)
+        + "</ul><p class='small muted'>Every finding in detail: next page.</p>"
         if decisions
-        else "<p>Nothing.</p>"
+        else "<p>Nothing — the structure is clear.</p>"
     )
     stats = [
         (pages if pages is not None else "—", "pages (print)"),
@@ -578,10 +646,12 @@ def render_delivery_html(
 <h1>{_e(what)}</h1>
 <p class="sub">{_e(title_line)} · {_e(round_name)} · {_e(a["tool"]["date"][:10])}</p>
 {gate_box}
-<div class="box decide"><h3>What needs a decision</h3>{dec}</div>
+<div class="box decide"><h3>What the checker found</h3>{found}</div>
 <div class="grid">{grid}</div>
+{_outcome_table(sets)}
 <div class="box"><h3>Files that go out</h3><ul>{file_rows}</ul>
 <p class="small muted">All book files are editable Word documents (DOCX). Page counts come from
 LibreOffice; Word may differ by a page or two.</p></div>
+{_findings_detail(a, sets, notes)}
 {_changes_section(changes or [])}{"".join(_checks_section(n, rs, k == 0) for k, (n, rs) in enumerate(sets))}{_headings(a)}{_toc(a)}{_images(a)}{_tables(a)}{_prepare(a)}{_inconsistencies(a)}{_rest(a)}
 </body></html>"""

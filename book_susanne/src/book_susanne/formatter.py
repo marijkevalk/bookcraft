@@ -296,7 +296,8 @@ def setup_styles(
         hyphenate=False,
     )
     roles.update(h1="Heading 1", h2="Heading 2", h3="Heading 3")
-    # an empty spacer starts each chapter on a new page, a quarter page down (Q1, Q2);
+    # an empty spacer starts each chapter on a new page, start_offset_page down
+    # (Q1/Q2 said a quarter page; 0.12 since 2026-11-30 — that was too deep);
     # space-before at the top of a page is dropped by some layout engines
     _para_style(
         doc,
@@ -306,7 +307,7 @@ def setup_styles(
         font=font,
         before=0,
         after=0,
-        line=max(1.0, text_h_pt * ch.get("start_offset_page", 0.25)),
+        line=max(1.0, text_h_pt * ch.get("start_offset_page", 0.12)),
         exact=True,
         keep_next=True,
         page_break=ch.get("new_page", True),
@@ -495,7 +496,7 @@ def setup_styles(
             left_cm=indent,
             hyphenate=False,
         )
-        _right_tab(st, layout, dots=True)
+        _right_tab(st, layout, dots=False)
     st = _para_style(
         doc,
         "table of figures",
@@ -507,7 +508,7 @@ def setup_styles(
         align=WD_ALIGN_PARAGRAPH.LEFT,
         hyphenate=False,
     )
-    _right_tab(st, layout, dots=True)
+    _right_tab(st, layout, dots=False)
     _para_style(doc, "Footer", normal.name, size=9, font=font, after=0, line=None)
     _char_style(doc, "Hyperlink")
     return roles
@@ -1464,6 +1465,10 @@ def format_book(
                 text = norm(_para_text(el))
                 result.styled.add(text)
                 result.split_sources.add(norm(_para_text(src)))
+            if src is not None or (idx + 1) in st.source_lines:
+                # a source line belongs to its image: the caption keeps with it,
+                # so figure + caption + source never split across pages
+                Paragraph(el, doc._body).paragraph_format.keep_with_next = True
             if c.number:
                 mark = f"_Fig_bs_{bid}"
                 ooxml.bookmark(el, mark, bid)
