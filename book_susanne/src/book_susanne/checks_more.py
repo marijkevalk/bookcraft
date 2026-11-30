@@ -789,6 +789,9 @@ def check_heading_space(output: Path) -> Result:
         prev = children[n - 1] if n else None
         if prev is None or prev.tag != _w("p"):
             continue  # a table or section start before a heading is fine
+        if not _p_text(prev).strip() and prev.find(f".//{_w('drawing')}") is None:
+            bad.append(f"blank line above “{norm(_p_text(el))[:60]}”")
+            continue
         sp = prev.find(f"{_w('pPr')}/{_w('spacing')}")
         if sp is None or sp.get(_w("after")) != "0":
             bad.append(f"uneven space above “{norm(_p_text(el))[:60]}”")

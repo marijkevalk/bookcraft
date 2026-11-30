@@ -1529,12 +1529,17 @@ def format_book(
             while nxt is not None and nxt.tag != qn("w:p"):
                 nxt = nxt.getnext()
             before_attribution = nxt is not None and _is_attribution(nxt)
-            if idx < front_end or (italic and not before_attribution):
+            j = idx + 1
+            while j < len(children) and children[j].tag != qn("w:p"):
+                j += 1
+            before_heading = j in heads
+            if idx < front_end or (italic and not before_attribution and not before_heading):
                 # the front matter (title page, imprint, dedication) keeps its
                 # blank-line layout, and so do italic blocks such as the
                 # fictional letters — their blank lines are display, not
                 # spacing the styles replace (2026-11-30). A blank right above
-                # a quote's attribution goes: the name binds to its quote.
+                # a quote's attribution or a heading goes: the name binds to
+                # its quote, and a heading brings its own space.
                 continue
             el.getparent().remove(el)
             result.changes["0.3"] += 1
