@@ -1696,6 +1696,32 @@ def format_book(
             ooxml.child(ooxml.ppr(prev_quote), "w:keepNext", ooxml.PPR_ORDER)
         prev_quote = el if not _is_attribution(el) else None
 
+    # blank lines that end up right above a page break can only render as a
+    # blank page: in the manuscript they filled ITS page size (A4), not ours.
+    # They go, wherever the following paragraph starts a new page (2026-11-30)
+    breakers = {"BS Front Title", "BS Register Title", "BS Gen Register Title", "BS Gen Spacer"}
+    if ebook:
+        breakers.add("Heading 1")
+    body_all = list(doc.element.body.iterchildren())
+    for n, bp in enumerate(body_all):
+        if bp.tag != qn("w:p"):
+            continue
+        starts_page = _style_name(bp, doc) in breakers or (
+            bp.find(f"{qn('w:pPr')}/{qn('w:pageBreakBefore')}") is not None
+        )
+        if not starts_page:
+            continue
+        j = n - 1
+        while (
+            j >= 0
+            and body_all[j].tag == qn("w:p")
+            and _is_empty(body_all[j])
+            and body_all[j].find(f"{qn('w:pPr')}/{qn('w:pStyle')}") is None
+        ):
+            doc.element.body.remove(body_all[j])
+            result.changes["0.3"] += 1
+            j -= 1
+
     # a list reads like lines in a paragraph (2026-11-30, Marijke): the intro
     # line sits at line distance above the first item, the items — and their
     # indented follow-up lines, such as "→ …" — are at line distance, and
