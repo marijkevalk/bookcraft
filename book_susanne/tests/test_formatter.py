@@ -143,6 +143,31 @@ def test_trailing_colon_removed_from_heading(manuscript: Path, tmp_path: Path) -
         assert by_id[cid].status == checker.PASSED, (cid, by_id[cid].detail)
 
 
+def test_letter_block_keeps_rhythm(manuscript: Path, tmp_path: Path) -> None:
+    doc = Document(str(manuscript))
+    els = []
+    for t in ("Betreff: Test", "", "Sehr geehrte Frau X,", "", "viele Grüße", "Max"):
+        p = doc.add_paragraph()
+        p.add_run(t).italic = True
+        els.append(p._p)
+    anchor = next(q for q in doc.paragraphs if q.text == "Wichtig ist dies")
+    for e in reversed(els):
+        anchor._p.addnext(e)
+    src = tmp_path / "m.docx"
+    doc.save(str(src))
+    layout = load_profile()
+    st = structure.detect(docxread.read(src), layout["labels"]["de"], ANSWERS)
+    out = tmp_path / "out.docx"
+    formatter.format_book(src, out, st, layout, "print")
+    d2 = Document(str(out))
+    ps = d2.paragraphs
+    i = next(n for n, p in enumerate(ps) if p.text == "Betreff: Test")
+    # the letter keeps the manuscript's blank-line rhythm and holds together
+    assert ps[i + 1].text == ""  # its blank line survives
+    fmt = ps[i].paragraph_format
+    assert fmt.space_after.pt == 0 and fmt.keep_with_next
+
+
 def test_title_page_and_inline_image(formatted) -> None:
     _, out, _, _, _ = formatted
     doc = Document(str(out))

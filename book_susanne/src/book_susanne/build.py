@@ -19,6 +19,7 @@ class Built:
     pdf: Path | None
     pages: int | None
     note: str = ""
+    toc_pages: dict[str, int] | None = None  # bookmark → page, as pre-filled
 
 
 def page_map(pdf: Path, res: FormatResult) -> dict[str, int]:
@@ -65,8 +66,6 @@ def build(
     res = format_book(
         original, out_docx, st, layout, mode, body=body, removed_links=removed_links, swaps=swaps
     )
-    if mode == "ebook":
-        return Built(res, out_docx, None, None, "e-book: no pages to number")
     if not render_pdf or not render.available():
         return Built(res, out_docx, None, None, "not rendered (LibreOffice not available)")
     workdir.mkdir(parents=True, exist_ok=True)
@@ -84,4 +83,4 @@ def build(
         swaps=swaps,
     )
     pdf = render.to_pdf(out_docx, workdir)
-    return Built(res, out_docx, pdf, render.page_count(pdf))
+    return Built(res, out_docx, pdf, render.page_count(pdf), toc_pages=pages)

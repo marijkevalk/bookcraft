@@ -643,14 +643,109 @@ __all__ = [
     "check_fields",
     "check_headers_footers",
     "check_images_more",
+    "check_list_blocks",
     "check_marks",
     "check_notes_numbering",
     "check_numbering",
     "check_other_styles",
     "check_page_refs",
     "check_placement",
+    "check_quote_blocks",
     "check_reader_choice",
     "check_reproducible",
     "check_tables_more",
     "gate_result",
 ]
+
+
+def _p_text(p: Any) -> str:
+    return "".join(t.text or "" for t in p.iter(_w("t")))
+
+
+def _p_runs(p: Any) -> list[Any]:
+    return [r for r in p.iter(_w("r")) if "".join(t.text or "" for t in r.iter(_w("t"))).strip()]
+
+
+def _p_italic(p: Any) -> bool:
+    runs = _p_runs(p)
+    return bool(runs) and all(r.find(f"{_w('rPr')}/{_w('i')}") is not None for r in runs)
+
+
+def _p_coloured(p: Any) -> bool:
+    runs = _p_runs(p)
+    if not runs:
+        return False
+    for r in runs:
+        c = r.find(f"{_w('rPr')}/{_w('color')}")
+        if c is None or str(c.get(_w("val"))).lower() in ("000000", "auto"):
+            return False
+    return True
+
+
+def check_quote_blocks(output: Path) -> Result:
+    """15.9: every quote reads as one piece — the coloured attribution sits
+    directly under its italic quote, with nothing in between, and the quote
+    itself holds no blank paragraph (2026-11-30, Marijke)."""
+    root = _part(output, "word/document.xml")
+    ps = [p for p in root.find(_w("body")).iter(_w("p"))]
+    n_quotes = 0
+    bad: list[str] = []
+    for i, p in enumerate(ps):
+        if not (_p_italic(p) and _p_coloured(p) and _p_text(p).strip()):
+            continue
+        n_quotes += 1
+        prev = ps[i - 1] if i else None
+        if prev is None or not _p_text(prev).strip():
+            bad.append(f"blank line above “{norm(_p_text(p))[:60]}”")
+        elif not _p_italic(prev) or _p_coloured(prev):
+            bad.append(f"no quote directly above “{norm(_p_text(p))[:60]}”")
+    return Result(
+        "15.9",
+        "Quote blocks",
+        PASSED if not bad else FAILED,
+        False,
+        f"{n_quotes} quote attribution(s) — each directly under its quote"
+        if not bad
+        else f"{len(bad)} of {n_quotes} attribution(s) sit apart from their quote",
+        bad[:8],
+    )
+
+
+def check_list_blocks(output: Path) -> Result:
+    """15.10: list items are spaced by the style alone — no stray direct spacing
+    between the items of a list (2026-11-30, Marijke)."""
+    root = _part(output, "word/document.xml")
+    ps = [p for p in root.find(_w("body")).iter(_w("p"))]
+
+    def is_item(p: Any) -> bool:
+        pr = p.find(_w("pPr"))
+        if pr is None:
+            return False
+        st = pr.find(_w("pStyle"))
+        sid = str(st.get(_w("val"))) if st is not None else ""
+        return pr.find(_w("numPr")) is not None or sid.startswith(("List", "Listenabsatz"))
+
+    items = 0
+    lists = 0
+    bad: list[str] = []
+    for i, p in enumerate(ps):
+        if not is_item(p):
+            continue
+        items += 1
+        prev_item = i > 0 and is_item(ps[i - 1])
+        if not prev_item:
+            lists += 1
+        nxt_item = i + 1 < len(ps) and is_item(ps[i + 1])
+        pr = p.find(_w("pPr"))
+        if nxt_item and pr is not None and pr.find(_w("spacing")) is not None:
+            bad.append(f"own spacing on “{norm(_p_text(p))[:60]}”")
+    return Result(
+        "15.10",
+        "List blocks",
+        PASSED if not bad else FAILED,
+        False,
+        f"{items} item(s) in {lists} list(s) — spacing is the style's alone"
+        if not bad
+        else f"{len(bad)} item(s) carry their own spacing",
+        bad[:8],
+    )

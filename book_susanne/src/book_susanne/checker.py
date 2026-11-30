@@ -166,6 +166,8 @@ CATALOG: list[tuple[str, str, bool]] = [
     ("15.6", "Footnotes", False),
     ("15.7", "Bold and italic differences", False),
     ("15.8", "After formatting", False),
+    ("15.9", "Quote blocks", False),
+    ("15.10", "List blocks", False),
     ("16.1", "Tag", False),
     ("16.2", "Found", False),
     ("16.3", "Everywhere", False),
@@ -216,6 +218,7 @@ class StreamPara:
     style: str
     in_table: bool
     list_item: bool = False  # a real Word list (numPr): keeps its breaks in the e-book
+    italic: bool = False  # all-italic (a quote or letter line): keeps its breaks too
 
 
 def text_stream(path: Path) -> list[StreamPara]:
@@ -261,7 +264,15 @@ def text_stream(path: Path) -> list[StreamPara]:
                     re.match(r"^List", style or "")  # numbering can live in the style
                 )
             elif skip_depth == 0 and not GENERATED_STYLE.match(style or ""):
-                out.append(StreamPara("".join(buf), style or "", table_depth > 0, listed))
+                runs = [
+                    r
+                    for r in el.iter(_w("r"))
+                    if "".join(t.text or "" for t in r.iter(_w("t"))).strip()
+                ]
+                ital = bool(runs) and all(
+                    r.find(f"{_w('rPr')}/{_w('i')}") is not None for r in runs
+                )
+                out.append(StreamPara("".join(buf), style or "", table_depth > 0, listed, ital))
             continue
         if event != "start" or skip_depth:
             continue
@@ -315,7 +326,7 @@ def _paras(stream: list[StreamPara], ctx: Context, original: bool) -> list[str]:
             continue
         if original and norm(t) in ctx.colon_headings:
             t = t.rstrip().rstrip(":")  # the heading's trailing colon was removed (0.21)
-        if ctx.mode == "ebook" and original and not p.list_item:
+        if ctx.mode == "ebook" and original and not p.list_item and not p.italic:
             out.extend(x for x in t.split("\n") if x.strip())
         elif not original and out and split_source(p.style) and ctx.mode != "ebook":
             out[-1] = f"{out[-1]}\n{t}"  # a caption's source: the original's line break (0.16)
@@ -1522,7 +1533,7 @@ def check_ebook(output: Path) -> list[Result]:
     doc = Document(str(output))
     d = docxread.read(output)
     footers = any(not s.footer.is_linked_to_previous for s in doc.sections)
-    breaks = sum(p.line_breaks for p in d.paragraphs if not p.list_item)
+    breaks = sum(p.line_breaks for p in d.paragraphs if not p.list_item and not p.italic)
     empty = spacing_paragraphs(output)
     floating = sum(1 for p in d.all_paragraphs() for i in p.images if i.floating)
     boxes = d.objects.get("text boxes", 0)

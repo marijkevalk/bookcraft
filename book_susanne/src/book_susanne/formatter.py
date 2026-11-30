@@ -207,12 +207,14 @@ def setup_styles(
     size, line = body or (layout["body"]["size_pt"], layout["body"]["line_pt"])
     pg = layout["page"]
     text_h_pt = (pg["trim_cm"][1] - pg["margins_cm"]["top"] - pg["margins_cm"]["bottom"]) * 28.3465
+    ebook = mode == "ebook"
+    # the e-book is ragged right (2026-11-30, Marijke): justified lines looked
+    # stretched in Word, and e-readers set their own justification anyway
     justify = (
         WD_ALIGN_PARAGRAPH.JUSTIFY
-        if layout["body"]["align"] == "justify"
+        if layout["body"]["align"] == "justify" and not ebook
         else WD_ALIGN_PARAGRAPH.LEFT
     )
-    ebook = mode == "ebook"
 
     # document defaults: the font explicitly (not the theme), size, language
     root = doc.styles.element
@@ -265,7 +267,7 @@ def setup_styles(
         align=WD_ALIGN_PARAGRAPH.LEFT,
         keep_next=True,
         keep_lines=True,
-        page_break=False,  # the spacer carries the page break in both modes
+        page_break=ebook and ch.get("new_page", True),  # print: the spacer breaks
         outline=0,
         hyphenate=False,
     )
@@ -773,12 +775,14 @@ def _strip_edge_spaces(p: Any) -> int:
     if any(p.find(f".//{t}") is not None for t in others):
         return 0
     changed = 0
+    leading = False
     ts = [t for t in p.iter(qn("w:t")) if t.text]
     for t in ts:
         new = t.text.lstrip(" \t ")
         if new != t.text:
             t.text = new
             changed = 1
+            leading = True
         if new:
             break
     for t in reversed(ts):
@@ -788,7 +792,9 @@ def _strip_edge_spaces(p: Any) -> int:
             changed = 1
         if new:
             break
-    return changed
+    # bit 2: the paragraph had a stray LEADING space — the manuscript's way of
+    # "indenting" a line under a bullet; the caller re-indents it properly
+    return changed | (2 if leading else 0)
 
 
 def _is_italic_para(el: Any) -> bool:
@@ -1110,6 +1116,10 @@ def _ebook_paragraphs(doc: Any, changes: Counter[str]) -> None:
             # a list item keeps its line breaks: the text under the bullet
             # belongs to the item and keeps its hanging indent (2026-11-30)
             continue
+        if _is_italic_para(p):
+            # quotes and letters keep their line breaks too — a split quote
+            # showed as a blank line inside it (2026-11-30, critical)
+            continue
         changes["0.14"] += _strip_edge_breaks(p)
         cur = p
         while (new := _split_at_break(cur, doc, None)) is not None:
@@ -1146,11 +1156,14 @@ def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) 
             tblpr.append(look)
         look.set(qn("w:firstRow"), "1")
         look.set(qn("w:val"), "0020")
-        # no cell borders or vertical alignment that override the style's
+        # no cell borders or vertical alignment that override the style's;
+        # no fixed row heights — a row is as tall as its text (2026-11-30)
         for tc_borders in list(tbl.iter(qn("w:tcBorders"))):
             tc_borders.getparent().remove(tc_borders)
         for va in list(tbl.iter(qn("w:vAlign"))):
             va.getparent().remove(va)
+        for trh in list(tbl.iter(qn("w:trHeight"))):
+            trh.getparent().remove(trh)
         # fit the text width
         grid = tbl.find(qn("w:tblGrid"))
         cols = grid.findall(qn("w:gridCol")) if grid is not None else []
@@ -1457,6 +1470,7 @@ def format_book(
     after_front_title = False
     toc_anchor = None
     prev_quote = None  # the italic paragraph a coloured attribution may follow
+    leading_spaced: list[Any] = []  # paragraphs that began with a stray space
 
     for idx, el in enumerate(children):
         if el.tag == qn("w:tbl"):
@@ -1474,17 +1488,25 @@ def format_book(
         if _is_empty(el):
             front_end = st.toc_title if st.toc_title is not None else first
             italic = any(i.get(qn("w:val")) not in ("0", "false") for i in el.iter(qn("w:i")))
-            if idx < front_end or italic:
+            nxt = el.getnext()
+            while nxt is not None and nxt.tag != qn("w:p"):
+                nxt = nxt.getnext()
+            before_attribution = nxt is not None and _is_italic_para(nxt) and _is_coloured_para(nxt)
+            if idx < front_end or (italic and not before_attribution):
                 # the front matter (title page, imprint, dedication) keeps its
                 # blank-line layout, and so do italic blocks such as the
                 # fictional letters — their blank lines are display, not
-                # spacing the styles replace (2026-11-30)
+                # spacing the styles replace (2026-11-30). A blank right above
+                # a quote's attribution goes: the name binds to its quote.
                 continue
             el.getparent().remove(el)
             result.changes["0.3"] += 1
             continue
         result.changes["0.14"] += _strip_edge_breaks(el)
-        result.changes["0.20"] += _strip_edge_spaces(el)
+        stripped = _strip_edge_spaces(el)
+        result.changes["0.20"] += stripped & 1
+        if stripped & 2:
+            leading_spaced.append(el)
         if idx == st.toc_title:
             after_front_title = False
             _clean_paragraph(el)
@@ -1524,7 +1546,9 @@ def format_book(
             level = {"h1": 1, "h2": 2, "h3": 3}[style]
             result.headings.append((level, text))
             result.styled.add(text)
-            if level == 1:
+            if level == 1 and not ebook:
+                # print only: in the e-book a chapter starts at the top of its
+                # page — the fixed spacer read as stray blank lines (2026-11-30)
                 spacer = OxmlElement("w:p")
                 _set_style(spacer, doc, roles["spacer"])
                 el.addprevious(spacer)
@@ -1581,9 +1605,11 @@ def format_book(
                 result.styled.add(text)
                 result.split_sources.add(norm(_para_text(src)))
             if src is not None or (idx + 1) in st.source_lines:
-                # a source line belongs to its image: the caption keeps with it,
-                # so figure + caption + source never split across pages
-                Paragraph(el, doc._body).paragraph_format.keep_with_next = True
+                # a source line belongs to its image: the caption keeps with it
+                # (never split across pages) and sits tight above it
+                fmt = Paragraph(el, doc._body).paragraph_format
+                fmt.keep_with_next = True
+                fmt.space_after = Pt(2)
             if c.number:
                 mark = f"_Fig_bs_{bid}"
                 ooxml.bookmark(el, mark, bid)
@@ -1646,21 +1672,75 @@ def format_book(
             ooxml.child(ooxml.ppr(prev_quote), "w:keepNext", ooxml.PPR_ORDER)
         prev_quote = el if _is_italic_para(el) and not _is_coloured_para(el) else None
 
-    # every list gets the same breathing room: space before its first item and
-    # after its last (Q13; streamlined book-wide 2026-11-30)
-    body_ps = [e for e in doc.element.body.iterchildren() if e.tag == qn("w:p")]
-    for n, p in enumerate(body_ps):
-        if _style_name(p, doc) == "List Paragraph":
-            prev = body_ps[n - 1] if n else None
-            if prev is None or _style_name(prev, doc) != "List Paragraph":
-                Paragraph(p, doc._body).paragraph_format.space_before = Pt(
-                    layout["list"]["after_pt"]
-                )
-            nxt = body_ps[n + 1] if n + 1 < len(body_ps) else None
-            if nxt is None or _style_name(nxt, doc) != "List Paragraph":
-                Paragraph(p, doc._body).paragraph_format.space_after = Pt(
-                    layout["list"]["after_pt"]
-                )
+    # list spacing equals the normal paragraph distance (2026-11-30, Marijke):
+    # the style's own before/after does it — no extra space around a list
+
+    # the fictional letters (an italic block with its own blank lines) keep
+    # exactly the manuscript's blank-line rhythm — no style spacing on top —
+    # and hold together, so a letter that no longer fits moves to its own
+    # page as one piece (2026-11-30, Marijke)
+    def _finish_letter(block: list[Any], blanks: int) -> None:
+        if blanks == 0 or len(block) < 4:
+            return
+        for q in block[:-1]:
+            fmt = Paragraph(q, doc._body).paragraph_format
+            fmt.space_before = Pt(0)
+            fmt.space_after = Pt(0)
+            fmt.keep_with_next = True
+        last_fmt = Paragraph(block[-1], doc._body).paragraph_format
+        last_fmt.space_before = Pt(0)
+        last_fmt.space_after = Pt(layout["body"]["after_pt"])
+
+    block: list[Any] = []
+    blanks = 0
+    for p in [e for e in doc.element.body.iterchildren() if e.tag == qn("w:p")]:
+        if _is_empty(p) and any(
+            i.get(qn("w:val")) not in ("0", "false") for i in p.iter(qn("w:i"))
+        ):
+            block.append(p)
+            blanks += 1
+        elif _is_italic_para(p) and not _is_coloured_para(p):
+            block.append(p)
+        else:
+            _finish_letter(block, blanks)
+            block, blanks = [], 0
+    _finish_letter(block, blanks)
+
+    # the space above a subchapter or subheading is exactly the style's own
+    # (2026-11-30, Marijke: it looked uneven) — the paragraph before it gives
+    # up its space-after, whatever its style would add
+    body_children = list(doc.element.body.iterchildren())
+    for n, hp in enumerate(body_children):
+        if hp.tag != qn("w:p") or _style_name(hp, doc) not in ("Heading 2", "Heading 3"):
+            continue
+        before_h = body_children[n - 1] if n else None
+        if before_h is not None and before_h.tag == qn("w:p"):
+            Paragraph(before_h, doc._body).paragraph_format.space_after = Pt(0)
+
+    # a caption right after a table gets breathing room above it (2026-11-30)
+    for n, cp in enumerate(body_children):
+        is_caption = cp.tag == qn("w:p") and _style_name(cp, doc) == "Caption" and n
+        if is_caption and body_children[n - 1].tag == qn("w:tbl"):
+            Paragraph(cp, doc._body).paragraph_format.space_before = Pt(6)
+
+    # a line the manuscript "indented" with a stray leading space, directly
+    # under a list item, belongs to that item: it gets the item's text indent
+    for lp in leading_spaced:
+        prev_p = lp.getprevious()
+        while prev_p is not None and prev_p.tag != qn("w:p"):
+            prev_p = prev_p.getprevious()
+        if prev_p is None:
+            continue
+        ppr_prev = prev_p.find(qn("w:pPr"))
+        is_item = ppr_prev is not None and (
+            ppr_prev.find(qn("w:numPr")) is not None or _style_name(prev_p, doc) == "List Paragraph"
+        )
+        if not is_item:
+            continue
+        ind_prev = ppr_prev.find(qn("w:ind")) if ppr_prev is not None else None
+        left = ind_prev.get(qn("w:left")) if ind_prev is not None else None
+        ind = ooxml.child(ooxml.ppr(lp), "w:ind", ooxml.PPR_ORDER)
+        ind.set(qn("w:left"), left or str(int(layout["list"]["indent_cm"] * 566.93)))
 
     # links: removed on purpose go; in print, link styling goes (Q22)
     for h in list(doc.element.body.iter(qn("w:hyperlink"))):

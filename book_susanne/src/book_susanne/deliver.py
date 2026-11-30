@@ -77,7 +77,8 @@ def changes(res: formatter.FormatResult, mode: str) -> list[tuple[str, str, int]
             len(res.figure_entries) + len(res.table_entries),
         ),
     ]
-    rows.append(("0.19", "Spacer line before each chapter (0.12 of a page down)", h1))
+    if mode != "ebook":
+        rows.append(("0.19", "Spacer line before each chapter (0.12 of a page down)", h1))
     return [r for r in rows if r[2]]
 
 
@@ -124,6 +125,8 @@ def _common(
         checks_more.check_notes_numbering(out),
         *checks_more.analysis_checks(a),
         checks_more.check_placement(out),
+        checks_more.check_quote_blocks(out),
+        checks_more.check_list_blocks(out),
         _colour(),
         _glyphs(out_doc, layout),
         Result(
@@ -246,6 +249,7 @@ def ebook_checks(
     work: Path,
     body: tuple[float, float] | None = None,
     swaps: dict[str, Path] | None = None,
+    pages: dict[str, int] | None = None,
 ) -> list[Result]:
     ctx = checker.Context(
         "ebook",
@@ -258,7 +262,15 @@ def ebook_checks(
     results = _common(manuscript, out, res, a, layout, ctx, rendered=True)
     again = work / "_again_ebook.docx"
     formatter.format_book(
-        manuscript, again, st, layout, "ebook", body=body, removed_links=removed_links, swaps=swaps
+        manuscript,
+        again,
+        st,
+        layout,
+        "ebook",
+        body=body,
+        removed_links=removed_links,
+        pages=pages,
+        swaps=swaps,
     )
     results += checker.check_ebook(out)
     results += [

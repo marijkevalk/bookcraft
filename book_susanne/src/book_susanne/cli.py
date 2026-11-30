@@ -35,7 +35,6 @@ from book_susanne import (
     checker,
     deliver,
     docxread,
-    formatter,
     manual,
     pdfcheck,
     printpdf,
@@ -651,16 +650,22 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
         deliver.tag(paper.docx, book, out, "paperback")
         deliver.tag(hard, book, out, "hardcover")
         ebook = out / "Ebook_Formatted.docx"
-        eres = formatter.format_book(
+        # two-pass like print: the render pre-fills the e-book's contents page
+        # numbers (2026-11-30, Marijke — Word was expected to fill them on
+        # opening, which proved unreliable)
+        built_e = build.build(
             manuscript,
             ebook,
             st,
             layout,
             "ebook",
+            work,
             body=(size, line),
             removed_links=removed_links,
+            render_pdf=not no_pdf,
             swaps=swaps,
         )
+        eres = built_e.result
         deliver.tag(ebook, book, out, "ebook")
 
         names = "Paperback_Formatted.docx, Hardcover_Formatted.docx, Ebook_Formatted.docx"
@@ -690,7 +695,17 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             ),
         ]
         e_res = deliver.ebook_checks(
-            manuscript, ebook, eres, st, a, layout, removed_links, work, (size, line), swaps
+            manuscript,
+            ebook,
+            eres,
+            st,
+            a,
+            layout,
+            removed_links,
+            work,
+            (size, line),
+            swaps,
+            pages=built_e.toc_pages,
         )
         print_only = {"4.6": "e-book only", **{f"13.{n}": "e-book only" for n in range(1, 10)}}
         ebook_only = {
