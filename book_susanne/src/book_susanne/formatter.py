@@ -32,6 +32,9 @@ WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 SYMBOL_FONTS = ("symbol", "wingdings", "webdings", "zapf dingbats", "marlett", "cambria math")
 SPLIT_SOURCE_STYLE = "BS Caption Source"
+# sentence-ending characters: a paragraph ending otherwise, followed by a
+# lowercase start, is one broken sentence (2026-11-30)
+TERMINAL = (".", "!", "?", ":", "\u2026", "\u201c", "\u201d", '"', "\u00bb", "\u00ab", ";")
 _NUMBERED = re.compile(r"^(\d+(?:\.\d+)*\.?)( +)(\S)")
 _NUMERIC_CELL = re.compile(r"^[\s\d.,%€$£+\-–−()x×/=≈±]*\d[\s\d.,%€$£+\-–−()x×/=≈±]*$")
 
@@ -1150,9 +1153,11 @@ def _ebook_paragraphs(doc: Any, changes: Counter[str]) -> None:
             figure = new.find(f".//{qn('w:drawing')}") is not None and not _para_text(new).strip()
             if figure and any(st.name == "BS Figure" for st in doc.styles):
                 _set_style(new, doc, "BS Figure")
-            elif _is_attribution(new):
-                # a quote whose coloured name sat after a line break in the
-                # same paragraph: the split-off name stays bound to its quote
+            elif _is_attribution(new) or (
+                norm(_para_text(new))[:1].islower() and not norm(_para_text(cur)).endswith(TERMINAL)
+            ):
+                # a split-off coloured name stays bound to its quote, and a
+                # split that lands mid-sentence stays at line distance too
                 sp = ooxml.child(ooxml.ppr(cur), "w:spacing", ooxml.PPR_ORDER)
                 sp.set(qn("w:after"), "0")
                 ooxml.child(ooxml.ppr(cur), "w:keepNext", ooxml.PPR_ORDER)
@@ -1719,7 +1724,6 @@ def format_book(
     # paste artefact): the first part ends without punctuation and the second
     # starts lowercase. Visually they become one again — line distance, same
     # page — while the text itself stays untouched (2026-11-30, Marijke)
-    terminal = (".", "!", "?", ":", "\u2026", "\u201c", "\u201d", '"', "\u00bb", "\u00ab", ";")
     plain_ps = [
         e
         for e in doc.element.body.iterchildren()
@@ -1730,7 +1734,7 @@ def format_book(
         b_txt = norm(_para_text(plain_ps[n + 1]))
         if not a_txt or not b_txt:
             continue
-        if a_txt.endswith(terminal) or not b_txt[0].islower():
+        if a_txt.endswith(TERMINAL) or not b_txt[0].islower():
             continue
         if plain_ps[n + 1].getprevious() is not sp_p:
             continue  # only directly adjacent paragraphs
