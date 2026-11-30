@@ -168,6 +168,7 @@ CATALOG: list[tuple[str, str, bool]] = [
     ("15.8", "After formatting", False),
     ("15.9", "Quote blocks", False),
     ("15.10", "List blocks", False),
+    ("15.11", "Heading space", False),
     ("16.1", "Tag", False),
     ("16.2", "Found", False),
     ("16.3", "Everywhere", False),

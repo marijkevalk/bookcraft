@@ -127,6 +127,7 @@ def _common(
         checks_more.check_placement(out),
         checks_more.check_quote_blocks(out),
         checks_more.check_list_blocks(out),
+        checks_more.check_heading_space(out),
         _colour(),
         _glyphs(out_doc, layout),
         Result(

@@ -24,8 +24,9 @@ subchapter: {size_pt: 14, bold: true, before_pt: 18, after_pt: 8, hanging_indent
 subheading: {size_pt: 12, bold: true, before_pt: 12, after_pt: 0}
 caption: {size_pt: 9, label_bold: true, source_size_pt: 8, position: below}
 table: {size_pt: 9, grid: all, header_bold: true, numbers: right_tabular}
-# list spacing equals the normal paragraph distance (2026-11-30, Marijke)
-list: {bullet: "•", indent_cm: 0.5, between_pt: 8, after_pt: 8}
+# items sit at line distance, like lines in a paragraph; after the list the
+# normal paragraph distance returns (2026-11-30, Marijke)
+list: {bullet: "•", indent_cm: 0.5, between_pt: 0, after_pt: 8}
 footnote: {size_pt: 8.5}
 sources: {size_pt: 9, hanging_indent: true}
 page_numbers: {position: bottom_outside, style: arabic, count_from: title_page, show_from: chapter_1}

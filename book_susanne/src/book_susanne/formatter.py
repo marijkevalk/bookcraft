@@ -538,6 +538,10 @@ def _right_tab(st: Any, layout: dict[str, Any], dots: bool) -> None:
         t.set(qn("w:leader"), "dot")
     t.set(qn("w:pos"), str(int(width_cm * 566.93)))
     tabs.append(t)
+    # a long entry wraps 0.75 cm before the page-number column, so there is
+    # always clear air between the text and the number (2026-11-30, Marijke)
+    ind = ooxml.child(ppr, "w:ind", ooxml.PPR_ORDER)
+    ind.set(qn("w:right"), str(int(0.75 * 566.93)))
 
 
 # --------------------------------------------------------------------------- #
@@ -760,10 +764,13 @@ def _remove_page_breaks(p: Any) -> int:
 
 def _strip_edge_spaces(p: Any) -> int:
     """Stray spaces or tabs at the very start or end of a paragraph are typos;
-    the word-for-word checks ignore whitespace, so they may go (0.20). A
-    paragraph with non-text content (a symbol, an equation, an image, a break)
-    is left alone — its last text run is not its real edge."""
-    others = (
+    the word-for-word checks ignore whitespace, so they may go (0.20). The walk
+    stops at the first non-text content (a symbol, an equation, an image, a
+    break, a field) — only a true text edge is trimmed. Bit 2 of the result:
+    the paragraph had a stray LEADING space, the manuscript's way of
+    "indenting" a line under a bullet; the caller re-indents it properly."""
+    content = (
+        qn("w:t"),
         qn("w:sym"),
         qn("w:drawing"),
         qn("w:object"),
@@ -772,28 +779,32 @@ def _strip_edge_spaces(p: Any) -> int:
         qn("w:fldChar"),
         "{http://schemas.openxmlformats.org/officeDocument/2006/math}oMath",
     )
-    if any(p.find(f".//{t}") is not None for t in others):
-        return 0
+    nodes = [el for el in p.iter() if el.tag in content]
     changed = 0
     leading = False
-    ts = [t for t in p.iter(qn("w:t")) if t.text]
-    for t in ts:
-        new = t.text.lstrip(" \t ")
-        if new != t.text:
-            t.text = new
+    for el in nodes:
+        if el.tag != qn("w:t"):
+            break
+        if not el.text:
+            continue
+        new = el.text.lstrip(" \t\u00a0")
+        if new != el.text:
+            el.text = new
             changed = 1
             leading = True
         if new:
             break
-    for t in reversed(ts):
-        new = t.text.rstrip(" \t ")
-        if new != t.text:
-            t.text = new
+    for el in reversed(nodes):
+        if el.tag != qn("w:t"):
+            break
+        if not el.text:
+            continue
+        new = el.text.rstrip(" \t\u00a0")
+        if new != el.text:
+            el.text = new
             changed = 1
         if new:
             break
-    # bit 2: the paragraph had a stray LEADING space — the manuscript's way of
-    # "indenting" a line under a bullet; the caller re-indents it properly
     return changed | (2 if leading else 0)
 
 
@@ -1665,15 +1676,40 @@ def format_book(
         else:
             _set_style(el, doc, roles["body"])
         if prev_quote is not None and _is_italic_para(el) and _is_coloured_para(el):
-            # the coloured name under a quote belongs to the quote: no gap
-            # above it, and quote and name stay on one page (2026-11-30)
+            # the coloured name under a quote belongs to the quote — italic or
+            # not (some quotes in a manuscript are plain): no gap above it,
+            # and quote and name stay on one page (2026-11-30)
             sp = ooxml.child(ooxml.ppr(prev_quote), "w:spacing", ooxml.PPR_ORDER)
             sp.set(qn("w:after"), "0")
             ooxml.child(ooxml.ppr(prev_quote), "w:keepNext", ooxml.PPR_ORDER)
-        prev_quote = el if _is_italic_para(el) and not _is_coloured_para(el) else None
+        prev_quote = el if not _is_coloured_para(el) else None
 
-    # list spacing equals the normal paragraph distance (2026-11-30, Marijke):
-    # the style's own before/after does it — no extra space around a list
+    # a list reads like lines in a paragraph (2026-11-30, Marijke): the intro
+    # line sits at line distance above the first item, the items — and their
+    # indented follow-up lines, such as "→ …" — are at line distance, and
+    # after the last line of the list the normal paragraph distance returns
+    body_ps0 = [e for e in doc.element.body.iterchildren() if e.tag == qn("w:p")]
+
+    def _indented(p: Any) -> bool:
+        pr = p.find(qn("w:pPr"))
+        ind = pr.find(qn("w:ind")) if pr is not None else None
+        return ind is not None and bool(ind.get(qn("w:left")) or ind.get(qn("w:firstLine")))
+
+    listish: list[bool] = []
+    for n, p in enumerate(body_ps0):
+        listish.append(
+            _style_name(p, doc) == "List Paragraph" or (n > 0 and listish[n - 1] and _indented(p))
+        )
+    for n, p in enumerate(body_ps0):
+        if not listish[n]:
+            continue
+        if n and not listish[n - 1]:
+            Paragraph(body_ps0[n - 1], doc._body).paragraph_format.space_after = Pt(0)
+        fmt0 = Paragraph(p, doc._body).paragraph_format
+        if n + 1 < len(body_ps0) and listish[n + 1]:
+            fmt0.space_after = Pt(0)
+        else:
+            fmt0.space_after = Pt(layout["list"]["after_pt"])
 
     # the fictional letters (an italic block with its own blank lines) keep
     # exactly the manuscript's blank-line rhythm — no style spacing on top —

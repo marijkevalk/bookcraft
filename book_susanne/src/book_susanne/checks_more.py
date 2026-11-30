@@ -642,6 +642,7 @@ __all__ = [
     "check_ebook_links",
     "check_fields",
     "check_headers_footers",
+    "check_heading_space",
     "check_images_more",
     "check_list_blocks",
     "check_marks",
@@ -697,7 +698,9 @@ def check_quote_blocks(output: Path) -> Result:
         prev = ps[i - 1] if i else None
         if prev is None or not _p_text(prev).strip():
             bad.append(f"blank line above “{norm(_p_text(p))[:60]}”")
-        elif not _p_italic(prev) or _p_coloured(prev):
+        elif _p_coloured(prev):
+            # a quote may be italic or plain; only another coloured line above
+            # means the attribution lost its quote
             bad.append(f"no quote directly above “{norm(_p_text(p))[:60]}”")
     return Result(
         "15.9",
@@ -747,5 +750,39 @@ def check_list_blocks(output: Path) -> Result:
         f"{items} item(s) in {lists} list(s) — spacing is the style's alone"
         if not bad
         else f"{len(bad)} item(s) carry their own spacing",
+        bad[:8],
+    )
+
+
+def check_heading_space(output: Path) -> Result:
+    """15.11: the space above every subchapter and subheading is exactly the
+    style's own — the paragraph before it carries space-after 0, so the gap
+    is the same everywhere (2026-11-30, Marijke)."""
+    root = _part(output, "word/document.xml")
+    children = [el for el in root.find(_w("body")).iterchildren()]
+    heads = 0
+    bad: list[str] = []
+    for n, el in enumerate(children):
+        if el.tag != _w("p"):
+            continue
+        st = el.find(f"{_w('pPr')}/{_w('pStyle')}")
+        sid = str(st.get(_w("val"))) if st is not None else ""
+        if sid not in ("Heading2", "Heading3", "berschrift2", "berschrift3"):
+            continue
+        heads += 1
+        prev = children[n - 1] if n else None
+        if prev is None or prev.tag != _w("p"):
+            continue  # a table or section start before a heading is fine
+        sp = prev.find(f"{_w('pPr')}/{_w('spacing')}")
+        if sp is None or sp.get(_w("after")) != "0":
+            bad.append(f"uneven space above “{norm(_p_text(el))[:60]}”")
+    return Result(
+        "15.11",
+        "Heading space",
+        PASSED if not bad else FAILED,
+        False,
+        f"{heads} subheading(s) — the space above each is the style's own"
+        if not bad
+        else f"{len(bad)} of {heads} subheading(s) have uneven space above",
         bad[:8],
     )

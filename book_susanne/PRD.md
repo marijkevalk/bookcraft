@@ -64,13 +64,13 @@ The Q numbers point to the client's answers below.
 | Unnumbered subheadings and example titles | 12 pt, bold, 12 pt before, no space before the following text (Q4) |
 | Examples and definitions | as now: bold title only, not numbered (Q5) |
 | Important points | existing bold and italic kept exactly; no new emphasis added (brief §2, §5) |
-| Table of contents | automatic; chapters and numbered subchapters; at the front after the imprint; titled "Inhaltsverzeichnis"; replaces the typed placeholder (Q6, Q7, Q8); page numbers right-aligned without dot leaders, in the lists and in the e-book too (2026-11-30, Marijke) |
+| Table of contents | automatic; chapters and numbered subchapters; at the front after the imprint; titled "Inhaltsverzeichnis"; replaces the typed placeholder (Q6, Q7, Q8); page numbers right-aligned without dot leaders, in the lists and in the e-book too; entries wrap 0.75 cm before the number column, so text and number never touch (2026-11-30, Marijke) |
 | Lists of figures and tables | automatic; at the back; "Abbildungsverzeichnis" and "Tabellenverzeichnis" (Q8) |
 | Figure and table numbering | per chapter (3.1, 3.2 …), as in the manuscript (Q9) |
 | Captions | "Abbildung 3.1:" bold, caption text regular, 9 pt, under the figure; source lines ("Quelle: …") 8 pt (Q10). A caption sits tight (2 pt) above its source line and keeps with it; a caption right after a table gets 6 pt above (2026-11-30) |
 | Figures | centred, at most the text width, never enlarged (Q11) |
 | Tables | all lines (full grid), bold header row, 9 pt, numbers right-aligned with tabular figures (Q12); cells vertically centred with a little top/bottom padding (2026-11-30, Marijke) |
-| Lists | bullet "•", 0.5 cm indent; list spacing equals the normal paragraph distance — before, between and after (Q13 revised 2026-11-30, Marijke). A line break inside an item keeps the text under its bullet, also in the e-book; indented follow-up lines (e.g. "→ …") keep the manuscript's indent, and a follow-up line the manuscript "indented" with a stray leading space gets the item's real indent |
+| Lists | bullet "•", 0.5 cm indent; a list reads like lines in a paragraph (Q13 revised again 2026-11-30, Marijke): the intro line sits at line distance above the first item, the items are at line distance, and after the last item the normal paragraph distance returns. A line break inside an item keeps the text under its bullet, also in the e-book; indented follow-up lines (e.g. "→ …") keep the manuscript's indent, and a follow-up line the manuscript "indented" with a stray leading space gets the item's real indent |
 | Footnotes | 8.5 pt (Q15) |
 | Sources list (Quellenverzeichnis) | 9 pt, hanging indent (Q15) |
 | Page numbers | bottom, outer corner, Arabic, counted from the title page, shown from chapter 1 on (Q17) |
@@ -644,6 +644,7 @@ Inconsistencies in the *formatting* are reported (inconsistencies in the *conten
 - **15.8 After formatting** — every element of one kind looks the same: one style per kind, no manual formatting left (see 11.7).
 - **15.9 Quote blocks** — every coloured attribution line sits directly under its italic quote: nothing in between, no blank line above it (2026-11-30, Marijke).
 - **15.10 List blocks** — list items are spaced by the style alone: no stray direct spacing between the items of a list (2026-11-30, Marijke).
+- **15.11 Heading space** — the space above every subchapter and subheading is exactly the style's own, the same everywhere: the paragraph before it carries space-after 0 (2026-11-30, Marijke).
 
 ### 16. Manual changes carried over (F13)
 
