@@ -415,17 +415,9 @@ def test_ebook_mode_line_breaks_become_paragraphs(
     manuscript: Path, baseline: Path, tmp_path: Path
 ) -> None:
     doc = Document(str(baseline))
-    p = _para_with(doc, "zweite Zeile")
-    for br in list(p._p.iter(qn("w:br"))):
-        br.getparent().remove(br)
-    for r in p.runs:
-        r.text = r.text.replace("zweite Zeile", "")
-    new = copy.deepcopy(p._p)
-    p._p.addnext(new)
-    Paragraph(new, doc._body).runs[0].text = "zweite Zeile"
-    for r in Paragraph(new, doc._body).runs[1:]:
-        r.text = ""
-    formatter._ebook_paragraphs(doc, Counter())  # every other line break, as the e-book does
+    # the e-book conversion splits line breaks into paragraphs — except in list
+    # items, which keep theirs so the text stays under its bullet (2026-11-30)
+    formatter._ebook_paragraphs(doc, Counter())
     out = tmp_path / "ebook.docx"
     doc.save(str(out))
     ctx, _, _ = context(manuscript)

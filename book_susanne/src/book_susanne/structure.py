@@ -42,7 +42,7 @@ class Heading:
 
     @property
     def level(self) -> int:
-        return LEVEL[self.kind]
+        return LEVEL.get(self.kind, 0)
 
 
 @dataclass
@@ -65,10 +65,11 @@ class Structure:
     captions: list[Caption] = field(default_factory=list)
     first_chapter: int | None = None
     source_lines: list[int] = field(default_factory=list)
+    plain: list[Heading] = field(default_factory=list)  # uncertain lines kept as text
 
     @property
     def uncertain(self) -> list[Heading]:
-        return [h for h in self.headings if h.how == "uncertain"]
+        return [h for h in self.headings if h.how == "uncertain"] + self.plain
 
     def kinds(self) -> Counter[str]:
         return Counter(h.kind for h in self.headings)
@@ -187,12 +188,29 @@ def _classify(p: Para, b: float, front: bool) -> tuple[str, str, str]:
             )
         if p.italic:
             return (
-                "subheading",
+                "text",
                 "uncertain",
-                "bold and italic — a subheading or an emphasised line?",
+                "bold and italic — an emphasised line (a quote or letter) keeps its look",
             )
         return "subheading", "rule", ""
     if p.bold:
+        # When unsure between a subheading and an emphasised sentence, the safe
+        # pick keeps the manuscript's look: a sentence (ends in a full stop, a
+        # formula, italic, or long) stays text; a short title-like line is a
+        # subheading. A wrong "text" pick looks exactly like the manuscript; a
+        # wrong "subheading" pick visibly changes it (2026-11-30, critical).
+        sentence = (
+            p.italic or "=" in t or t.rstrip('“”"»«').endswith((".", "…", "!")) or len(t) > 80
+        )
+        if sentence:
+            return (
+                "text",
+                "uncertain",
+                (
+                    f"bold at body size ({p.size:g} pt), reads like an emphasised "
+                    "sentence — kept as it is"
+                ),
+            )
         return (
             "subheading",
             "uncertain",
@@ -273,6 +291,10 @@ def detect(doc: Doc, labels: dict[str, Any], answers: dict[str, str]) -> Structu
         if key in answers and answers[key] in KINDS:
             kind, how, reason = answers[key], "answered", ""
         if kind == "text":
+            if how == "uncertain":
+                # kept as text, but listed with the tool's picks so a wrong
+                # call can still be corrected
+                st.plain.append(Heading(p.idx, t, kind, how, reason, key, p.size, p.bold))
             if front and p.bold and len(t) <= 100:
                 st.front_labels.append(p.idx)
             continue

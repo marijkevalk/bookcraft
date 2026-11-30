@@ -69,8 +69,8 @@ The Q numbers point to the client's answers below.
 | Figure and table numbering | per chapter (3.1, 3.2 …), as in the manuscript (Q9) |
 | Captions | "Abbildung 3.1:" bold, caption text regular, 9 pt, under the figure; source lines ("Quelle: …") 8 pt (Q10) |
 | Figures | centred, at most the text width, never enlarged (Q11) |
-| Tables | all lines (full grid), bold header row, 9 pt, numbers right-aligned with tabular figures (Q12) |
-| Lists | bullet "•", 0.5 cm indent, 2 pt between items, 8 pt after the list (Q13) |
+| Tables | all lines (full grid), bold header row, 9 pt, numbers right-aligned with tabular figures (Q12); cells vertically centred with a little top/bottom padding (2026-11-30, Marijke) |
+| Lists | bullet "•", 0.5 cm indent, 2 pt between items, the same space before the first item as after the last (Q13; streamlined 2026-11-30). A line break inside an item keeps the text under its bullet, also in the e-book; indented follow-up lines (e.g. "→ …") keep the manuscript's indent |
 | Footnotes | 8.5 pt (Q15) |
 | Sources list (Quellenverzeichnis) | 9 pt, hanging indent (Q15) |
 | Page numbers | bottom, outer corner, Arabic, counted from the title page, shown from chapter 1 on (Q17) |
@@ -316,6 +316,7 @@ folder, `web/`, at the repo root (I6).
 - 2026-11-30 — **The tool decides unclear headings itself** (Marijke): uncertain lines no longer block a run with questions; the tool formats with its best pick and lists every pick at the top of the analysis report, where it can still be corrected (F4, F12). The web page's KDP susanne flow follows: one upload gives the analysis report and the formatted book; the list page shows every book with its input and both outputs.
 - 2026-11-30 — **Look and report tuned on the first full run** (Marijke): no dot leaders in the table of contents and the lists; chapters start 0.12 of a page down instead of a quarter (Q2 revised); a caption followed by a source line keeps with it, so figure + caption + source stay together; the delivery report starts with a results overview for the controller (verdict, key findings with counts, outcome per file, the files), then a page with every finding in detail, then the checks with details (F9 layout revised).
 - 2026-11-30 — **Front matter and TOC tuned, second round** (Marijke): the title page keeps the manuscript's own layout — its blank lines are no longer removed (0.3, 11.8, 13.2 adjusted); the imprint keeps together on one page including the Hinweis; the table of contents and the lists get page numbers in the e-book too (Word fills them on opening). The colon in the TOC after "Quellenverzeichnis:" comes from the manuscript's own heading — formatting-only means the tool won't remove it; the clean fix is in the manuscript.
+- 2026-11-30 — **The manuscript's display layout is sacred, third round** (Marijke, critical): when the tool is unsure whether a bold line is a subheading or an emphasised sentence, it now keeps it as text — a wrong "text" pick looks exactly like the manuscript, a wrong "subheading" pick visibly changes it (F4 rule; these lines still appear with the tool's picks for correction). Further: the whole front matter and italic blank lines (letters) keep their layout (0.3); paragraph indents stay (0.2 — arrow lines under bullets); list items keep their line breaks in the e-book (0.5); every list gets the same space before and after (Q13); a quote's coloured attribution line binds to its quote (no gap, same page); table cells are vertically centred with a little padding and "=" counts as numeric for right alignment (Q12); the lists of figures/tables get a hanging indent; the chapter spacer also applies to the e-book; stray edge spaces are removed and counted (0.20); the report lists every hyphenated word from the print rendering (Word breaks section).
 
 ## Open questions
 
@@ -409,10 +410,10 @@ review (client brief §2).
 Always listed in the report, with counts. Nothing else may differ.
 
 - **0.1** Heading styles applied — heading text unchanged.
-- **0.2** Paragraph and character styles applied; manual font, size and spacing replaced by styles. Emphasis (bold, italic, …) is never touched.
-- **0.3** Empty paragraphs used as spacing removed — except on the title page, which keeps the manuscript's own blank-line layout (2026-11-30, Marijke).
+- **0.2** Paragraph and character styles applied; manual font, size and spacing replaced by styles. Emphasis (bold, italic, …) is never touched. The manuscript's own paragraph indents stay (2026-11-30): they carry display layout such as arrow lines under list items.
+- **0.3** Empty paragraphs used as spacing removed — except in the front matter (title page, imprint, dedication) and italic blank lines (the fictional letters), which keep the manuscript's own layout (2026-11-30, Marijke).
 - **0.4** Typed bullets and numbers get a list style — the typed characters themselves stay; nothing is converted to Word numbering.
-- **0.5** Manual line breaks turned into paragraph breaks **[ebook]**.
+- **0.5** Manual line breaks turned into paragraph breaks **[ebook]** — except inside list items, which keep theirs so the text stays under its bullet (2026-11-30).
 - **0.6** Manual page breaks replaced by the agreed chapter-start rule.
 - **0.7** Typed caption numbers replaced by Word number fields that show the same number.
 - **0.8** Generated content added — only what the brief allows (§2): table of contents, list of figures, list of tables, page numbers, number fields, navigation links. Running heads only if the client agrees.
@@ -426,7 +427,8 @@ Always listed in the report, with counts. Nothing else may differ.
 - **0.16** Captions on their own lines: a source after a line break inside a caption becomes its own line in the source style, and an image at the start of a caption's paragraph becomes its own figure paragraph. They look the same; the list of figures then shows only the caption, not its source.
 - **0.17** Caption label bold, caption text regular (Q10); table header rows bold (Q12).
 - **0.18** Link styling (blue, underlined) removed in the print versions — the words stay; in the e-book links stay clickable (Q22).
-- **0.19** An empty spacer line of fixed height before each chapter in print — it puts the chapter title 0.12 of a page down (LibreOffice ignores space before a paragraph at the top of a page).
+- **0.19** An empty spacer line of fixed height before each chapter, in print and e-book — it puts the chapter title 0.12 of a page down (LibreOffice ignores space before a paragraph at the top of a page).
+- **0.20** Stray spaces or tabs at the very start or end of a paragraph removed (typos; the word-for-word checks ignore whitespace, 2026-11-30).
 
 ### 1. Text — content identical
 

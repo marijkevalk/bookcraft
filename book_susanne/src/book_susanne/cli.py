@@ -547,6 +547,7 @@ def preview(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             ],
             built.pages,
             deliver.changes(built.result, "print"),
+            hyphens=render.hyphenated_words(built.pdf) if built.pdf else None,
         )
         (out / "report.html").write_text(html)
         if not no_pdf:
@@ -728,6 +729,7 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             ],
             paper.pages,
             deliver.changes(paper.result, "print"),
+            hyphens=render.hyphenated_words(paper.pdf) if paper.pdf else None,
         )
         (out / "report.html").write_text(html)
         if not no_pdf:

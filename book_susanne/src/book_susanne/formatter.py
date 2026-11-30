@@ -33,7 +33,7 @@ A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 SYMBOL_FONTS = ("symbol", "wingdings", "webdings", "zapf dingbats", "marlett", "cambria math")
 SPLIT_SOURCE_STYLE = "BS Caption Source"
 _NUMBERED = re.compile(r"^(\d+(?:\.\d+)*\.?)( +)(\S)")
-_NUMERIC_CELL = re.compile(r"^[\s\d.,%€$£+\-–−()x×/]*\d[\s\d.,%€$£+\-–−()x×/]*$")
+_NUMERIC_CELL = re.compile(r"^[\s\d.,%€$£+\-–−()x×/=≈±]*\d[\s\d.,%€$£+\-–−()x×/=≈±]*$")
 
 
 @dataclass
@@ -175,13 +175,18 @@ def _table_style(doc: Any, font: str, size: float) -> str:
         borders.append(b)
     tblpr.append(borders)
     mar = OxmlElement("w:tblCellMar")
-    for side, w in (("left", "85"), ("right", "85")):
+    for side, w in (("top", "60"), ("left", "85"), ("bottom", "60"), ("right", "85")):
         m = OxmlElement(f"w:{side}")
         m.set(qn("w:w"), w)
         m.set(qn("w:type"), "dxa")
         mar.append(m)
     tblpr.append(mar)
     el.append(tblpr)
+    tcpr = OxmlElement("w:tcPr")
+    va = OxmlElement("w:vAlign")
+    va.set(qn("w:val"), "center")
+    tcpr.append(va)
+    el.append(tcpr)
     first = OxmlElement("w:tblStylePr")
     first.set(qn("w:type"), "firstRow")
     rpr = OxmlElement("w:rPr")
@@ -259,7 +264,7 @@ def setup_styles(
         align=WD_ALIGN_PARAGRAPH.LEFT,
         keep_next=True,
         keep_lines=True,
-        page_break=ebook and ch.get("new_page", True),
+        page_break=False,  # the spacer carries the page break in both modes
         outline=0,
         hyphenate=False,
     )
@@ -507,6 +512,8 @@ def setup_styles(
         after=2,
         line=None,
         align=WD_ALIGN_PARAGRAPH.LEFT,
+        left_cm=1.0,  # hanging indent: a caption that wraps stays aligned
+        first_cm=-1.0,
         hyphenate=False,
     )
     _right_tab(st, layout, dots=False)
@@ -746,6 +753,67 @@ def _remove_page_breaks(p: Any) -> int:
             br.getparent().remove(br)
             n += 1
     return n
+
+
+def _strip_edge_spaces(p: Any) -> int:
+    """Stray spaces or tabs at the very start or end of a paragraph are typos;
+    the word-for-word checks ignore whitespace, so they may go (0.20). A
+    paragraph with non-text content (a symbol, an equation, an image, a break)
+    is left alone — its last text run is not its real edge."""
+    others = (
+        qn("w:sym"),
+        qn("w:drawing"),
+        qn("w:object"),
+        qn("w:pict"),
+        qn("w:br"),
+        qn("w:fldChar"),
+        "{http://schemas.openxmlformats.org/officeDocument/2006/math}oMath",
+    )
+    if any(p.find(f".//{t}") is not None for t in others):
+        return 0
+    changed = 0
+    ts = [t for t in p.iter(qn("w:t")) if t.text]
+    for t in ts:
+        new = t.text.lstrip(" \t ")
+        if new != t.text:
+            t.text = new
+            changed = 1
+        if new:
+            break
+    for t in reversed(ts):
+        new = t.text.rstrip(" \t ")
+        if new != t.text:
+            t.text = new
+            changed = 1
+        if new:
+            break
+    return changed
+
+
+def _is_italic_para(el: Any) -> bool:
+    """Every text run in the paragraph is italic (and there is text)."""
+    runs = [
+        r for r in el.iter(qn("w:r")) if "".join(t.text or "" for t in r.iter(qn("w:t"))).strip()
+    ]
+    return bool(runs) and all(
+        (i := r.find(f"{qn('w:rPr')}/{qn('w:i')}")) is not None
+        and i.get(qn("w:val")) not in ("0", "false")
+        for r in runs
+    )
+
+
+def _is_coloured_para(el: Any) -> bool:
+    """Every text run has an explicit colour that is not black — the look the
+    manuscript gives a quote's attribution line."""
+    seen = False
+    for r in el.iter(qn("w:r")):
+        if not "".join(t.text or "" for t in r.iter(qn("w:t"))).strip():
+            continue
+        c = r.find(f"{qn('w:rPr')}/{qn('w:color')}")
+        if c is None or str(c.get(qn("w:val"))).lower() in ("000000", "auto"):
+            return False
+        seen = True
+    return seen
 
 
 def _is_empty(el: Any) -> bool:
@@ -1037,6 +1105,10 @@ def _ebook_paragraphs(doc: Any, changes: Counter[str]) -> None:
         style = str(ps.get(qn("w:val"))) if ps is not None else ""
         if style.lower().startswith(("heading", "berschrift", "toc", "tableoffigures")):
             continue
+        if p.find(f"{qn('w:pPr')}/{qn('w:numPr')}") is not None or style.startswith("List"):
+            # a list item keeps its line breaks: the text under the bullet
+            # belongs to the item and keeps its hanging indent (2026-11-30)
+            continue
         changes["0.14"] += _strip_edge_breaks(p)
         cur = p
         while (new := _split_at_break(cur, doc, None)) is not None:
@@ -1073,9 +1145,11 @@ def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) 
             tblpr.append(look)
         look.set(qn("w:firstRow"), "1")
         look.set(qn("w:val"), "0020")
-        # no cell borders that override the style's lines
+        # no cell borders or vertical alignment that override the style's
         for tc_borders in list(tbl.iter(qn("w:tcBorders"))):
             tc_borders.getparent().remove(tc_borders)
+        for va in list(tbl.iter(qn("w:vAlign"))):
+            va.getparent().remove(va)
         # fit the text width
         grid = tbl.find(qn("w:tblGrid"))
         cols = grid.findall(qn("w:gridCol")) if grid is not None else []
@@ -1366,6 +1440,7 @@ def format_book(
     front_started = False
     after_front_title = False
     toc_anchor = None
+    prev_quote = None  # the italic paragraph a coloured attribution may follow
 
     for idx, el in enumerate(children):
         if el.tag == qn("w:tbl"):
@@ -1381,14 +1456,19 @@ def format_book(
             el.getparent().remove(el)
             continue
         if _is_empty(el):
-            if idx < first and not front_started:
-                # the title page keeps its blank-line layout (2026-11-30):
-                # the title and author sit where the manuscript puts them
+            front_end = st.toc_title if st.toc_title is not None else first
+            italic = any(i.get(qn("w:val")) not in ("0", "false") for i in el.iter(qn("w:i")))
+            if idx < front_end or italic:
+                # the front matter (title page, imprint, dedication) keeps its
+                # blank-line layout, and so do italic blocks such as the
+                # fictional letters — their blank lines are display, not
+                # spacing the styles replace (2026-11-30)
                 continue
             el.getparent().remove(el)
             result.changes["0.3"] += 1
             continue
         result.changes["0.14"] += _strip_edge_breaks(el)
+        result.changes["0.20"] += _strip_edge_spaces(el)
         if idx == st.toc_title:
             after_front_title = False
             _clean_paragraph(el)
@@ -1408,12 +1488,13 @@ def format_book(
                 result.styled.add(text)
                 after_front_title = True
                 continue
+            prev_quote = None
             style = {"chapter": "h1", "part": "h1", "subchapter": "h2", "subheading": "h3"}[h.kind]
             _set_style(el, doc, roles[style])
             level = {"h1": 1, "h2": 2, "h3": 3}[style]
             result.headings.append((level, text))
             result.styled.add(text)
-            if level == 1 and not ebook:
+            if level == 1:
                 spacer = OxmlElement("w:p")
                 _set_style(spacer, doc, roles["spacer"])
                 el.addprevious(spacer)
@@ -1515,22 +1596,36 @@ def format_book(
                 Paragraph(el, doc._body).paragraph_format.page_break_before = True
                 front_started = True
             continue
-        # body text and lists
+        # body text and lists; the manuscript's own indents stay (2026-11-30):
+        # they carry display layout such as the arrow lines under list items
         for r in el.iter(qn("w:r")):
             _clean_run(r, lang)
         list_item = _keep_list_numbering(el, doc)
-        _clean_paragraph(el)
+        _clean_paragraph(el, keep=("ind",))
         if sources_section and not list_item:
             _set_style(el, doc, roles["sources"])
         elif list_item or _style_name(el, doc) == "List Paragraph":
             _set_style(el, doc, roles["list"])
         else:
             _set_style(el, doc, roles["body"])
+        if prev_quote is not None and _is_italic_para(el) and _is_coloured_para(el):
+            # the coloured name under a quote belongs to the quote: no gap
+            # above it, and quote and name stay on one page (2026-11-30)
+            sp = ooxml.child(ooxml.ppr(prev_quote), "w:spacing", ooxml.PPR_ORDER)
+            sp.set(qn("w:after"), "0")
+            ooxml.child(ooxml.ppr(prev_quote), "w:keepNext", ooxml.PPR_ORDER)
+        prev_quote = el if _is_italic_para(el) and not _is_coloured_para(el) else None
 
-    # last item of each list gets the normal space after it (Q13)
+    # every list gets the same breathing room: space before its first item and
+    # after its last (Q13; streamlined book-wide 2026-11-30)
     body_ps = [e for e in doc.element.body.iterchildren() if e.tag == qn("w:p")]
     for n, p in enumerate(body_ps):
         if _style_name(p, doc) == "List Paragraph":
+            prev = body_ps[n - 1] if n else None
+            if prev is None or _style_name(prev, doc) != "List Paragraph":
+                Paragraph(p, doc._body).paragraph_format.space_before = Pt(
+                    layout["list"]["after_pt"]
+                )
             nxt = body_ps[n + 1] if n + 1 < len(body_ps) else None
             if nxt is None or _style_name(nxt, doc) != "List Paragraph":
                 Paragraph(p, doc._body).paragraph_format.space_after = Pt(

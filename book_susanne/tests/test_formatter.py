@@ -239,9 +239,11 @@ def test_format_command(manuscript: Path, tmp_path: Path) -> None:
     ebook = Document(str(out / "Ebook_Formatted.docx"))
     xml = ebook.element.body.xml
     assert "w:footerReference" not in xml and "mirrorMargins" not in ebook.settings.element.xml
-    assert not any(
-        br.get(qn("w:type")) in (None, "textWrapping") for br in ebook.element.body.iter(qn("w:br"))
-    )
+    # breaks survive only inside list items (the text stays under its bullet)
+    for br in ebook.element.body.iter(qn("w:br")):
+        if br.get(qn("w:type")) in (None, "textWrapping"):
+            p = next(a for a in br.iterancestors() if a.tag == qn("w:p"))
+            assert p.find(f"{qn('w:pPr')}/{qn('w:numPr')}") is not None
     # the e-book's table of contents has the page-number slot (Word fills it on opening)
     toc_ps = [p for p in ebook.paragraphs if p.style.name.lower() in ("toc 1", "toc 2")]
     assert toc_ps and all("\t" in p.text for p in toc_ps)

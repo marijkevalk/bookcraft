@@ -67,6 +67,7 @@ def changes(res: formatter.FormatResult, mode: str) -> list[tuple[str, str, int]
             c["0.11"],
         ),
         ("0.14", "Line breaks at the start or end of a paragraph removed", c["0.14"]),
+        ("0.20", "Stray spaces at the start or end of a paragraph removed", c["0.20"]),
         ("0.15", "Subchapter numbers followed by a tab (hanging indent)", len(res.number_tabs)),
         ("0.16", "Caption sources and images on their own line", c["0.16"]),
         (
@@ -75,8 +76,7 @@ def changes(res: formatter.FormatResult, mode: str) -> list[tuple[str, str, int]
             len(res.figure_entries) + len(res.table_entries),
         ),
     ]
-    if mode != "ebook":
-        rows.append(("0.19", "Spacer line before each chapter (a quarter page down)", h1))
+    rows.append(("0.19", "Spacer line before each chapter (0.12 of a page down)", h1))
     return [r for r in rows if r[2]]
 
 

@@ -17,6 +17,7 @@ KIND_NAME = {
     "part": "Part (chapter level)",
     "subchapter": "Subchapter",
     "subheading": "Subheading",
+    "text": "Normal text (kept as it is)",
 }
 HOW_NAME = {
     "rule": "by rule",
@@ -594,6 +595,21 @@ exactly the original — the checks below prove it.</p>
 """
 
 
+def _hyphens_section(hyphens: list[tuple[int, str]] | None) -> str:
+    if hyphens is None:
+        return "<h2>Word breaks</h2><p>Not run: no print rendering in this round.</p>"
+    if not hyphens:
+        return "<h2>Word breaks</h2><p>No word is broken at a line end in the print rendering.</p>"
+    rows = "".join(f"<tr><td class='num'>{p}</td><td>{_e(w)}</td></tr>" for p, w in hyphens)
+    return f"""
+<h2>Word breaks</h2>
+<p>{len(hyphens)} words are broken at a line end in the print rendering (automatic
+hyphenation in the book's language). Every break is listed so each one can be read
+back; a bad break can be fixed with a no-break hyphen in the manuscript.</p>
+<table><tr><th class="num">Page</th><th>Word</th></tr>{rows}</table>
+"""
+
+
 def render_delivery_html(
     a: dict[str, Any],
     sets: list[tuple[str, list[Any]]],
@@ -604,6 +620,7 @@ def render_delivery_html(
     notes: list[str],
     pages: int | None,
     changes: list[tuple[str, str, int]] | None = None,
+    hyphens: list[tuple[int, str]] | None = None,
 ) -> str:
     results = [r for _, rs in sets for r in rs]
     gate = [r for r in results if r.gate and r.status != "passed"]
@@ -654,5 +671,5 @@ def render_delivery_html(
 <p class="small muted">All book files are editable Word documents (DOCX). Page counts come from
 LibreOffice; Word may differ by a page or two.</p></div>
 {_findings_detail(a, sets, notes)}
-{_changes_section(changes or [])}{"".join(_checks_section(n, rs, k == 0) for k, (n, rs) in enumerate(sets))}{_headings(a)}{_toc(a)}{_images(a)}{_tables(a)}{_prepare(a)}{_inconsistencies(a)}{_rest(a)}
+{_changes_section(changes or [])}{"".join(_checks_section(n, rs, k == 0) for k, (n, rs) in enumerate(sets))}{_headings(a)}{_toc(a)}{_images(a)}{_tables(a)}{_prepare(a)}{_inconsistencies(a)}{_hyphens_section(hyphens)}{_rest(a)}
 </body></html>"""

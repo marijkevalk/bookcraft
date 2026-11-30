@@ -560,7 +560,19 @@ def analyse(doc: Doc, st: Structure, layout: dict[str, Any], manuscript: Path) -
         "structure": {
             "body_size": st.body_size,
             "headings": heads,
-            "uncertain": [h for h in heads if h["how"] == "uncertain"],
+            "uncertain": [h for h in heads if h["how"] == "uncertain"]
+            + [
+                {
+                    "level": h.level,
+                    "kind": h.kind,
+                    "text": h.text,
+                    "how": h.how,
+                    "reason": h.reason,
+                    "key": h.key,
+                    "size": h.size,
+                }
+                for h in st.plain
+            ],
             "title_lines": [snippet(t.text) for t in doc.paragraphs if t.idx in st.title_lines],
             "has_typed_toc": st.toc_title is not None,
         },

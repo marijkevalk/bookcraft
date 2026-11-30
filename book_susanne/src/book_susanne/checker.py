@@ -213,6 +213,7 @@ class StreamPara:
     text: str
     style: str
     in_table: bool
+    list_item: bool = False  # a real Word list (numPr): keeps its breaks in the e-book
 
 
 def text_stream(path: Path) -> list[StreamPara]:
@@ -254,8 +255,11 @@ def text_stream(path: Path) -> list[StreamPara]:
                 buf = []
                 ps = el.find(f"{_w('pPr')}/{_w('pStyle')}")
                 style = ps.get(_w("val")) if ps is not None else ""
+                listed = el.find(f"{_w('pPr')}/{_w('numPr')}") is not None or bool(
+                    re.match(r"^List", style or "")  # numbering can live in the style
+                )
             elif skip_depth == 0 and not GENERATED_STYLE.match(style or ""):
-                out.append(StreamPara("".join(buf), style or "", table_depth > 0))
+                out.append(StreamPara("".join(buf), style or "", table_depth > 0, listed))
             continue
         if event != "start" or skip_depth:
             continue
@@ -307,7 +311,7 @@ def _paras(stream: list[StreamPara], ctx: Context, original: bool) -> list[str]:
         if remove[norm(t)] > 0:
             remove[norm(t)] -= 1
             continue
-        if ctx.mode == "ebook" and original:
+        if ctx.mode == "ebook" and original and not p.list_item:
             out.extend(x for x in t.split("\n") if x.strip())
         elif not original and out and split_source(p.style) and ctx.mode != "ebook":
             out[-1] = f"{out[-1]}\n{t}"  # a caption's source: the original's line break (0.16)
@@ -395,8 +399,6 @@ def check_text(orig: list[StreamPara], out: list[StreamPara], ctx: Context) -> l
         if gaps and gaps[0] == "tab" and norm(t) in ctx.number_tabs:
             gaps[0] = "space"
         gb.extend(gaps)
-    if ctx.mode == "ebook":
-        ga = [g for g in ga if g != "break"]
     res.append(
         Result(
             "1.2.3",
@@ -507,12 +509,9 @@ def check_no_added_breaks(original: Path, output: Path, ctx: Context) -> Result:
         return c
 
     a, b = count(original), count(output)
-    if ctx.mode == "ebook":
-        ok = b["line breaks"] == 0 and all(
-            b[k] <= a[k] for k in ("soft hyphens", "no-break hyphens")
-        )
-    else:
-        ok = all(b[k] <= a[k] for k in a)
+    # e-book: breaks outside list items become paragraph breaks (0.5), so none
+    # may be added; list items keep theirs (2026-11-30)
+    ok = all(b[k] <= a[k] for k in a)
     return Result(
         "1.12",
         "No added breaks or hyphens",
@@ -1322,9 +1321,9 @@ def check_toc(
 
 def spacing_paragraphs(output: Path) -> int:
     """Empty paragraphs used as spacing: no text and nothing else in them (an
-    image, text box, equation, field or note mark counts as content). The title
-    page — everything before the first styled paragraph — is exempt: it keeps
-    the manuscript's own blank-line layout (2026-11-30)."""
+    image, text box, equation, field or note mark counts as content). Exempt
+    (2026-11-30): the front matter before the table of contents or the first
+    heading, and italic blank lines — both keep the manuscript's own layout."""
     root = _xml(output)
     objects = (
         _w("drawing"),
@@ -1336,14 +1335,18 @@ def spacing_paragraphs(output: Path) -> int:
         _w("footnoteReference"),
     )
     empty = 0
-    styled_seen = False
+    book_started = False
     for p_el in root.find(_w("body")).iter(_w("p")):
-        if p_el.find(f"{_w('pPr')}/{_w('pStyle')}") is not None:
-            styled_seen = True
+        ps0 = p_el.find(f"{_w('pPr')}/{_w('pStyle')}")
+        sid = str(ps0.get(_w("val"))) if ps0 is not None else ""
+        if sid.lower().startswith(("heading", "berschrift", "bsregistertitle", "toc")):
+            book_started = True
         if "".join(x.text or "" for x in p_el.iter(_w("t"))).strip():
             continue
-        if not styled_seen:
-            continue  # title page
+        if not book_started:
+            continue  # front matter keeps its blank-line layout (0.3)
+        if any(i.get(_w("val")) not in ("0", "false") for i in p_el.iter(_w("i"))):
+            continue  # italic blank lines are display (letters), kept on purpose
         if any(p_el.find(f".//{o}") is not None for o in objects):
             continue
         ps = p_el.find(f"{_w('pPr')}/{_w('pStyle')}")
@@ -1510,7 +1513,7 @@ def check_ebook(output: Path) -> list[Result]:
     doc = Document(str(output))
     d = docxread.read(output)
     footers = any(not s.footer.is_linked_to_previous for s in doc.sections)
-    breaks = sum(p.line_breaks for p in d.paragraphs)
+    breaks = sum(p.line_breaks for p in d.paragraphs if not p.list_item)
     empty = spacing_paragraphs(output)
     floating = sum(1 for p in d.all_paragraphs() for i in p.images if i.floating)
     boxes = d.objects.get("text boxes", 0)

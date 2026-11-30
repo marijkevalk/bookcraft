@@ -159,6 +159,16 @@ def page_texts(pdf: Path) -> list[str]:
     return [page.extract_text() or "" for page in PdfReader(str(pdf)).pages]
 
 
+def hyphenated_words(pdf: Path) -> list[tuple[int, str]]:
+    """Every word broken at a line end in the rendering, as (page, word) with
+    the break shown as a hyphen — for the report (2026-11-30, Marijke)."""
+    out = []
+    for n, text in enumerate(page_texts(pdf), start=1):
+        for m in re.finditer(r"([^\W\d_]+)-\n([^\W\d_]+)", text):
+            out.append((n, f"{m.group(1)}-{m.group(2)}"))
+    return out
+
+
 def _squash(text: str) -> str:
     """For finding a heading on a page: no hyphenation breaks, no whitespace."""
     return "".join(norm(text.replace("-\n", "").replace("­", "")).split()).lower()
