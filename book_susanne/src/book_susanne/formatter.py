@@ -1187,9 +1187,24 @@ def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) 
             for r in p.iter(qn("w:r")):
                 _clean_run(r, layout.get("language", "de-DE"))
             _set_style(p, doc, roles["table_text"])
-            text = "".join(t.text or "" for t in p.iter(qn("w:t")))
-            if text.strip() and _NUMERIC_CELL.match(text):
-                Paragraph(p, doc._body).paragraph_format.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        # numbers right-aligned by column, not by cell (2026-11-30): a column
+        # that is mostly numeric aligns right as a whole, so "seit 2018" lines
+        # up with the year ranges above it
+        body_rows = rows[1:] if len(rows) > 1 else rows
+        numeric: dict[int, list[bool]] = {}
+        for tr in body_rows:
+            for ci, tc in enumerate(tr.findall(qn("w:tc"))):
+                cell = "".join(t.text or "" for t in tc.iter(qn("w:t"))).strip()
+                if cell:
+                    numeric.setdefault(ci, []).append(bool(_NUMERIC_CELL.match(cell)))
+        numeric_cols = {ci for ci, v in numeric.items() if sum(v) >= len(v) * 0.6}
+        for tr in body_rows:
+            for ci, tc in enumerate(tr.findall(qn("w:tc"))):
+                if ci in numeric_cols:
+                    for p in tc.iter(qn("w:p")):
+                        Paragraph(
+                            p, doc._body
+                        ).paragraph_format.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     return header_texts
 
 
