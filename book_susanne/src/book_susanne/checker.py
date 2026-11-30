@@ -542,9 +542,12 @@ def generated(p: docxread.Para) -> bool:
     return name.startswith(("toc ", "table of figures", "bs gen"))
 
 
-def _char_flags(doc: docxread.Doc, removed: list[str]) -> list[tuple[str, frozenset[str]]]:
+def _char_flags(
+    doc: docxread.Doc, removed: list[str], colon_headings: set[str] | frozenset[str] = frozenset()
+) -> list[tuple[str, frozenset[str]]]:
     """(character, flags) for every non-whitespace character of the body text,
-    in order — paragraphs removed on purpose left out (first occurrence each)."""
+    in order — paragraphs removed on purpose left out (first occurrence each);
+    a heading's removed trailing colon (0.21) left out too."""
     out: list[tuple[str, frozenset[str]]] = []
     remove = Counter(removed)
     for p in doc.all_paragraphs():
@@ -554,8 +557,10 @@ def _char_flags(doc: docxread.Doc, removed: list[str]) -> list[tuple[str, frozen
         if remove[key] > 0:
             remove[key] -= 1
             continue
-        for text, flags, _font in p.runs:
-            out.extend((ch, flags) for ch in text if not ch.isspace())
+        chars = [(ch, flags) for text, flags, _font in p.runs for ch in text if not ch.isspace()]
+        if key in colon_headings and chars and chars[-1][0] == ":":
+            chars.pop()
+        out.extend(chars)
     return out
 
 
@@ -565,7 +570,7 @@ def check_emphasis(
     """Emphasis on exactly the same characters. `styled` are paragraph texts
     whose look is set by an agreed style (headings, captions) — their bold is
     the style's, so only italic, underline, super/subscript and caps count there."""
-    a = _char_flags(orig, ctx.removed_paragraphs)
+    a = _char_flags(orig, ctx.removed_paragraphs, ctx.colon_headings)
     b = _char_flags(out, [])
     res = []
     if "".join(c for c, _ in a) != "".join(c for c, _ in b):

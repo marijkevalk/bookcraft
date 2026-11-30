@@ -137,6 +137,10 @@ def test_trailing_colon_removed_from_heading(manuscript: Path, tmp_path: Path) -
     results = checker.run(src, out, ctx, res.headings, res.styled)
     failed = [(r.id, r.detail) for r in results if r.status == checker.FAILED]
     assert not failed
+    # the emphasis checks line the characters up despite the removed colon
+    by_id = {r.id: r for r in results}
+    for cid in ("2.1", "2.2"):
+        assert by_id[cid].status == checker.PASSED, (cid, by_id[cid].detail)
 
 
 def test_title_page_and_inline_image(formatted) -> None:
