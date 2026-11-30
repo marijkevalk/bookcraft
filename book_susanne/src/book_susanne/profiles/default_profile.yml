@@ -1,7 +1,7 @@
-# Default layout profile — the client's specs (2026-11-27) and his answers
-# (2026-11-28). See PRD.md "Layout specs". A book's settings.yml can override
-# any value; nothing book-specific lives in the code.
-name: default
+# Default layout profile — the generic starting point for any book. A book's
+# settings.yml picks a profile and can override any value; nothing
+# book-specific lives in the code.
+name: default_profile
 language: de-DE
 
 page:
@@ -22,8 +22,8 @@ body:
 chapter: {size_pt: 18, bold: true, align: left, new_page: true, start_offset_page: 0.12}
 subchapter: {size_pt: 14, bold: true, before_pt: 18, after_pt: 8, hanging_indent: true}
 subheading: {size_pt: 12, bold: true, before_pt: 12, after_pt: 0}
-caption: {size_pt: 9, label_bold: true, source_size_pt: 8, position: below}
-table: {size_pt: 9, grid: all, header_bold: true, numbers: right_tabular}
+caption: {size_pt: 9, label_bold: true, source_size_pt: 8, position: below, source_gap_pt: 2, after_table_pt: 6}
+table: {size_pt: 9, grid: all, header_bold: true, numbers: right_tabular, numeric_column_share: 0.6}
 # items sit at line distance, like lines in a paragraph; after the list the
 # normal paragraph distance returns (2026-11-30, Marijke)
 list: {bullet: "•", indent_cm: 0.5, between_pt: 0, after_pt: 8}
@@ -74,3 +74,8 @@ font_metrics:
   line_height_em: 1.257
   avg_char_em: 0.4251
   avg_char_em_bold: 0.4505
+
+# --- element values that used to live in the code (2026-11-30) ---
+front: {title_size_pt: 16, title_offset_page: 0.25, imprint_size_pt: 9}
+toc: {number_gap_cm: 0.75}
+quote: {attribution_max_chars: 120}

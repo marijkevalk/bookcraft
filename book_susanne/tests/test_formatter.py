@@ -318,3 +318,13 @@ def test_reproducible_ignores_how_empty_text_is_written(formatted, tmp_path: Pat
     shutil.copy2(out, resaved)
     Document(str(resaved)).save(str(resaved))  # what tagging a delivered file does
     assert checks_more.check_reproducible(out, resaved).status == checker.PASSED
+
+
+def test_all_profiles_load() -> None:
+    from book_susanne.project import load_profile
+
+    for name in ("default_profile", "susanne_pe_profile", "sk_romans_profile", "default"):
+        layout = load_profile(name)
+        assert layout["font"] == "Source Sans Pro"
+        assert layout["quote"]["attribution_max_chars"] == 120
+        assert layout["front"]["imprint_size_pt"] == 9

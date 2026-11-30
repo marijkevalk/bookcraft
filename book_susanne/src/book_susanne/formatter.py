@@ -429,7 +429,7 @@ def setup_styles(
         doc,
         "BS Imprint",
         normal.name,
-        size=9,
+        size=layout.get("front", {}).get("imprint_size_pt", 9),
         font=font,
         after=4,
         line=None,
@@ -441,10 +441,10 @@ def setup_styles(
         doc,
         "BS Front Title",
         normal.name,
-        size=16,
+        size=layout.get("front", {}).get("title_size_pt", 16),
         font=font,
         bold=True,
-        before=text_h_pt * 0.25,
+        before=text_h_pt * layout.get("front", {}).get("title_offset_page", 0.25),
         after=18,
         align=WD_ALIGN_PARAGRAPH.CENTER,
         keep_next=True,
@@ -544,7 +544,8 @@ def _right_tab(st: Any, layout: dict[str, Any], dots: bool) -> None:
     # a long entry wraps 0.75 cm before the page-number column, so there is
     # always clear air between the text and the number (2026-11-30, Marijke)
     ind = ooxml.child(ppr, "w:ind", ooxml.PPR_ORDER)
-    ind.set(qn("w:right"), str(int(0.75 * 566.93)))
+    gap_cm = layout.get("toc", {}).get("number_gap_cm", 0.75)
+    ind.set(qn("w:right"), str(int(gap_cm * 566.93)))
 
 
 # --------------------------------------------------------------------------- #
@@ -841,10 +842,12 @@ def _is_coloured_para(el: Any) -> bool:
     return coloured > plain
 
 
-def _is_attribution(el: Any) -> bool:
+def _is_attribution(el: Any, max_chars: int = 120) -> bool:
     """A quote's attribution: a short coloured italic line. A long coloured
     paragraph is quote text the manuscript coloured itself (2026-11-30)."""
-    return _is_italic_para(el) and _is_coloured_para(el) and 0 < len(norm(_para_text(el))) <= 120
+    return (
+        _is_italic_para(el) and _is_coloured_para(el) and 0 < len(norm(_para_text(el))) <= max_chars
+    )
 
 
 def _is_empty(el: Any) -> bool:
@@ -1126,7 +1129,7 @@ def _split_at_break(p: Any, doc: Any, style: str | None, keep_next: bool = False
     return None
 
 
-def _ebook_paragraphs(doc: Any, changes: Counter[str]) -> None:
+def _ebook_paragraphs(doc: Any, changes: Counter[str], attr_max: int = 120) -> None:
     """E-book: every manual line break becomes a paragraph break (0.5) — headings
     excepted (a split heading would be two headings; 13.2 reports one)."""
     for p in list(doc.element.body.iter(qn("w:p"))):
@@ -1153,7 +1156,7 @@ def _ebook_paragraphs(doc: Any, changes: Counter[str]) -> None:
             figure = new.find(f".//{qn('w:drawing')}") is not None and not _para_text(new).strip()
             if figure and any(st.name == "BS Figure" for st in doc.styles):
                 _set_style(new, doc, "BS Figure")
-            elif _is_attribution(new) or (
+            elif _is_attribution(new, attr_max) or (
                 norm(_para_text(new))[:1].islower() and not norm(_para_text(cur)).endswith(TERMINAL)
             ):
                 # a split-off coloured name stays bound to its quote, and a
@@ -1252,7 +1255,8 @@ def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) 
                 cell = "".join(t.text or "" for t in tc.iter(qn("w:t"))).strip()
                 if cell:
                     numeric.setdefault(ci, []).append(bool(_NUMERIC_CELL.match(cell)))
-        numeric_cols = {ci for ci, v in numeric.items() if sum(v) >= len(v) * 0.6}
+        share = layout["table"].get("numeric_column_share", 0.6)
+        numeric_cols = {ci for ci, v in numeric.items() if sum(v) >= len(v) * share}
         for tr in body_rows:
             for ci, tc in enumerate(tr.findall(qn("w:tc"))):
                 if ci in numeric_cols:
@@ -1499,6 +1503,7 @@ def format_book(
     heads = {h.idx: h for h in st.headings}
     caps = {c.idx: c for c in st.captions}
     first = st.first_chapter if st.first_chapter is not None else 0
+    attr_max = int(layout.get("quote", {}).get("attribution_max_chars", 120))
     toc = set(st.toc_entries)
     title_lines = set(st.title_lines)
     result = FormatResult(out, [], set(), [])
@@ -1533,7 +1538,7 @@ def format_book(
             nxt = el.getnext()
             while nxt is not None and nxt.tag != qn("w:p"):
                 nxt = nxt.getnext()
-            before_attribution = nxt is not None and _is_attribution(nxt)
+            before_attribution = nxt is not None and _is_attribution(nxt, attr_max)
             j = idx + 1
             while j < len(children) and children[j].tag != qn("w:p"):
                 j += 1
@@ -1656,7 +1661,7 @@ def format_book(
                 # (never split across pages) and sits tight above it
                 fmt = Paragraph(el, doc._body).paragraph_format
                 fmt.keep_with_next = True
-                fmt.space_after = Pt(2)
+                fmt.space_after = Pt(layout["caption"].get("source_gap_pt", 2))
             if c.number:
                 mark = f"_Fig_bs_{bid}"
                 ooxml.bookmark(el, mark, bid)
@@ -1711,14 +1716,14 @@ def format_book(
             _set_style(el, doc, roles["list"])
         else:
             _set_style(el, doc, roles["body"])
-        if prev_quote is not None and _is_attribution(el):
+        if prev_quote is not None and _is_attribution(el, attr_max):
             # the coloured name under a quote belongs to the quote — italic or
             # not (some quotes in a manuscript are plain): no gap above it,
             # and quote and name stay on one page (2026-11-30)
             sp = ooxml.child(ooxml.ppr(prev_quote), "w:spacing", ooxml.PPR_ORDER)
             sp.set(qn("w:after"), "0")
             ooxml.child(ooxml.ppr(prev_quote), "w:keepNext", ooxml.PPR_ORDER)
-        prev_quote = el if not _is_attribution(el) else None
+        prev_quote = el if not _is_attribution(el, attr_max) else None
 
     # the manuscript sometimes breaks one sentence over two paragraphs (a
     # paste artefact): the first part ends without punctuation and the second
@@ -1841,7 +1846,9 @@ def format_book(
     for n, cp in enumerate(body_children):
         is_caption = cp.tag == qn("w:p") and _style_name(cp, doc) == "Caption" and n
         if is_caption and body_children[n - 1].tag == qn("w:tbl"):
-            Paragraph(cp, doc._body).paragraph_format.space_before = Pt(6)
+            Paragraph(cp, doc._body).paragraph_format.space_before = Pt(
+                layout["caption"].get("after_table_pt", 6)
+            )
 
     # a line the manuscript "indented" with a stray leading space, directly
     # under a list item, belongs to that item: it gets the item's text indent
@@ -1886,7 +1893,7 @@ def format_book(
     result.changes["0.10"] = len(result.swapped)
     result.styled |= _tables(doc, roles, layout, mode)
     if ebook:
-        _ebook_paragraphs(doc, result.changes)
+        _ebook_paragraphs(doc, result.changes, attr_max)
     _fit_images(doc, layout, mode)
 
     # table of contents (Q6–Q8): replaces the typed one, after its title;

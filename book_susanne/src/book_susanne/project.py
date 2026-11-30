@@ -37,7 +37,9 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def load_profile(name: str = "default") -> dict[str, Any]:
+def load_profile(name: str = "default_profile") -> dict[str, Any]:
+    if name == "default":  # older settings files use the profile's old name
+        name = "default_profile"
     text = (resources.files("book_susanne.profiles") / f"{name}.yml").read_text()
     data = yaml.safe_load(text)
     if not isinstance(data, dict):
@@ -83,7 +85,9 @@ class Book:
     def layout(self) -> dict[str, Any]:
         """The profile with this book's overrides applied (F2)."""
         s = self.settings()
-        layout = deep_merge(load_profile(s.get("profile", "default")), s.get("overrides") or {})
+        layout = deep_merge(
+            load_profile(s.get("profile", "default_profile")), s.get("overrides") or {}
+        )
         if s.get("language"):
             layout["language"] = s["language"]
         layout["manual_layout"] = list(s.get("layout_here") or [])  # F13, kept "only here"
@@ -165,7 +169,7 @@ class Book:
 def init_book(
     manuscript: Path,
     book_dir: Path,
-    profile: str = "default",
+    profile: str = "default_profile",
     language: str | None = None,
 ) -> Book:
     """Create a book project from a manuscript."""
