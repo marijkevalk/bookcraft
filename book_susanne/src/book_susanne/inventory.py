@@ -34,7 +34,7 @@ ORDER = [
     "subchapter title",
     "subheading",
     "body paragraph",
-    "list item",
+    "list",
     "quote / letter line",
     "quote attribution",
     "figure",
@@ -122,7 +122,29 @@ def classify(original: Path, st: Structure, layout: dict[str, Any]) -> list[dict
             add("body paragraph", text, hp.how, hp.reason, hp.key)
         else:
             add("body paragraph", text)
-    return out
+    # she counts an opsomming as one element: consecutive items become one list
+    grouped: list[dict[str, str]] = []
+    in_list = 0
+    for it in out:
+        if it["element"] == "list item":
+            if in_list:
+                in_list += 1
+                grouped[-1]["reason"] = f"{in_list} items"
+            else:
+                in_list = 1
+                grouped.append(
+                    {
+                        "element": "list",
+                        "text": it["text"],
+                        "sure": "rule",
+                        "reason": "1 item",
+                        "key": "",
+                    }
+                )
+            continue
+        in_list = 0
+        grouped.append(it)
+    return grouped
 
 
 def settings_lines(layout: dict[str, Any]) -> dict[str, str]:
@@ -158,9 +180,10 @@ def settings_lines(layout: dict[str, Any]) -> dict[str, str]:
             f"{body['size_pt']:g} pt, {body['line_pt']:g} pt line to line, {body['align']} "
             f"(e-book ragged right), {body['after_pt']:g} pt after; broken sentences rejoin"
         ),
-        "list item": (
+        "list": (
             f"bullet {lst['bullet']}, {lst['indent_cm']:g} cm indent, items at line "
-            f"distance, {lst['after_pt']:g} pt after the list; keeps its line breaks"
+            f"distance (paragraph distance when items run over lines), "
+            f"{lst['after_pt']:g} pt after the list; keeps its line breaks"
         ),
         "quote / letter line": "body look, emphasis and colour kept; line breaks kept; "
         "a letter block keeps its exact blank-line rhythm on one page",
@@ -199,7 +222,7 @@ def recognition_lines() -> dict[str, str]:
         "subchapter title": "“N.N(.N)” + bold or size",
         "subheading": "short bold title-like line (a sentence-like line stays text)",
         "body paragraph": "everything else",
-        "list item": "Word numbering or a List style",
+        "list": "consecutive lines with Word numbering or a List style",
         "list follow-up line": "indented line directly after an item",
         "quote / letter line": "an all-italic paragraph",
         "quote attribution": "short coloured italic line (colour majority)",
