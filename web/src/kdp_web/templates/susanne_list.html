@@ -17,6 +17,13 @@ report and the formatted book. Only formatting — the text is never changed.</p
     <option value="susanne_pe_profile" selected>susanne_pe_profile</option>
     <option value="default_profile">default_profile</option>
   </select>
+  {% if books %}
+  <label for="answers_from">Start with the corrections of … (optional)</label>
+  <select id="answers_from" name="answers_from">
+    <option value="">— none —</option>
+    {% for b in books %}<option value="{{ b.name }}">{{ b.name }}</option>{% endfor %}
+  </select>
+  {% endif %}
   <p class="muted">The original stays untouched. First the analysis: you see what the tool
   recognised, correct any doubtful pick, and then make the book with one click.</p>
   <button>Upload — analyse the manuscript</button>
@@ -47,6 +54,7 @@ report and the formatted book. Only formatting — the text is never changed.</p
     <div class="io-col">
       <span class="io-label">Formatted book</span>
       {% if b.formatted %}<a href="/susanne/{{ b.name }}/rounds/{{ b.formatted }}">Download (.docx)</a>
+      <br><a class="muted" href="/susanne/{{ b.name }}/review">Review / new version</a>
       {% elif b.report %}<a href="/susanne/{{ b.name }}/review">Review &amp; make the book</a>
       {% else %}<span class="muted">not yet</span>{% endif %}
     </div>

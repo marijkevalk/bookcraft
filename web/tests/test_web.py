@@ -180,6 +180,37 @@ def test_review_page_shows_picks_profile_and_format_button(client: TestClient, c
     )
 
 
+def test_new_version_and_adopt(client: TestClient, cfg: Config) -> None:
+    d = _fake_book(cfg)
+    csrf = _login(client)
+    # a newer manuscript version keeps the project: add-version + analyze
+    res = client.post(
+        "/susanne/pe-buch/version",
+        data={"csrf": csrf},
+        files={"manuscript": ("v2.docx", _docx(), "application/octet-stream")},
+        follow_redirects=False,
+    )
+    job = client.app.state.jobs.get(res.headers["location"].rsplit("/", 1)[1])  # type: ignore[attr-defined]
+    argv = [st["argv"] for st in job["steps"]]
+    assert "add-version" in argv[0] and "analyze" in argv[1]
+    # a new book can start with another book's corrections
+    res = client.post(
+        "/susanne/new",
+        data={
+            "name": "Zwei Buch",
+            "csrf": csrf,
+            "profile": "susanne_pe_profile",
+            "answers_from": "pe-buch",
+        },
+        files={"manuscript": ("m.docx", _docx(), "application/octet-stream")},
+        follow_redirects=False,
+    )
+    job = client.app.state.jobs.get(res.headers["location"].rsplit("/", 1)[1])  # type: ignore[attr-defined]
+    argv = [st["argv"] for st in job["steps"]]
+    assert "adopt" in argv[1] and "pe-buch" in argv[1] and "analyze" in argv[2]
+    assert d.exists()
+
+
 def test_book_page_shows_tool_picks_as_corrections(client: TestClient, cfg: Config) -> None:
     _fake_book(cfg)
     _login(client)

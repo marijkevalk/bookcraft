@@ -199,6 +199,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         manuscript: UploadFile | None = None,
         csrf: str = Form(""),
         profile: str = Form(PROFILES[0]),
+        answers_from: str = Form(""),
     ) -> Response:
         if (r := guard(request, csrf, post=True)) is not None:
             return r
@@ -219,13 +220,14 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         src.write_bytes(data)
         if profile not in PROFILES:
             return back("/susanne", "Choose a known profile.")
+        steps = [susanne("init", str(src), "--name", slug, "--profile", profile)]
+        if answers_from:
+            if book_dir(answers_from) is None:
+                return back("/susanne", "No such book to take corrections from.")
+            steps.append(susanne("adopt", "--name", slug, answers_from))
+        steps.append(susanne("analyze", "--name", slug))
         job = jobs.submit(
-            f"{slug}: new book — the analysis first",
-            f"/susanne/{slug}/review",
-            [
-                susanne("init", str(src), "--name", slug, "--profile", profile),
-                susanne("analyze", "--name", slug),
-            ],
+            f"{slug}: new book — the analysis first", f"/susanne/{slug}/review", steps
         )
         return RedirectResponse(f"/jobs/{job}", status_code=303)
 
@@ -389,6 +391,38 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             f"/susanne/{name}/review",
             [
                 susanne("profile", "--name", name, profile),
+                susanne("analyze", "--name", name),
+            ],
+        )
+        return RedirectResponse(f"/jobs/{job}", status_code=303)
+
+    @app.post("/susanne/{name}/version")
+    async def susanne_version(
+        request: Request,
+        name: str,
+        manuscript: UploadFile | None = None,
+        csrf: str = Form(""),
+    ) -> Response:
+        if (r := guard(request, csrf, post=True)) is not None:
+            return r
+        d = book_dir(name)
+        if d is None:
+            return back("/susanne", "No such book.")
+        if manuscript is None:
+            return back(f"/susanne/{name}/review", "Choose the manuscript file.")
+        data = await read(manuscript)
+        if why := check_docx(manuscript.filename or "", data, cfg.max_upload_mb):
+            return back(f"/susanne/{name}/review", why)
+        inbox = cfg.state / "uploads" / secrets.token_hex(6)
+        inbox.mkdir(parents=True)
+        src = inbox / (book_name(Path(manuscript.filename or "manuscript").stem) or "manuscript")
+        src = src.with_suffix(".docx")
+        src.write_bytes(data)
+        job = jobs.submit(
+            f"{name}: newer manuscript version — analyse again",
+            f"/susanne/{name}/review",
+            [
+                susanne("add-version", str(src), "--name", name),
                 susanne("analyze", "--name", name),
             ],
         )

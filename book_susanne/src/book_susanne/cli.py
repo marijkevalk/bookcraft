@@ -879,6 +879,21 @@ def print_pdf(book_dir: str | None, name: str | None) -> None:
     _summary(out, pages, [r for _, rs in sets for r in rs])
 
 
+@cli.command("adopt")
+@click.option("--book", "book_dir", type=click.Path(file_okay=False))
+@click.option("--name")
+@click.argument("source")
+def adopt(book_dir: str | None, name: str | None, source: str) -> None:
+    """Take over another book's corrections (answers), e.g. for a re-upload."""
+    book = _book(book_dir, name)
+    other = _book(None, source)
+    heads = (other.settings().get("answers") or {}).get("headings") or {}
+    data = book.settings()
+    data.setdefault("answers", {}).setdefault("headings", {}).update(heads)
+    book.save_settings(data)
+    click.echo(f"adopted {len(heads)} correction(s) from {source}")
+
+
 @cli.command("profile")
 @click.option("--book", "book_dir", type=click.Path(file_okay=False))
 @click.option("--name")

@@ -49,6 +49,16 @@ then make the book with one click.</p>
 </form>
 {% endif %}
 
+<form method="post" action="/susanne/{{ name }}/version" enctype="multipart/form-data" class="card">
+  <h2 style="margin-top:0">A newer manuscript version?</h2>
+  <p class="muted">Same book, new file: your corrections and the profile are kept, the
+  analysis runs again.</p>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="manuscript">Manuscript (Word .docx)</label>
+  <input type="file" id="manuscript" name="manuscript" accept=".docx" required>
+  <button class="quiet">Upload the new version</button>
+</form>
+
 <form method="post" action="/susanne/{{ name }}/run/format" class="card next">
   <h2 style="margin-top:0">All good?</h2>
   <p class="muted">This makes the complete book (e-book, paperback, hardcover) and the
