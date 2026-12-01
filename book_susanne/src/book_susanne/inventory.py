@@ -65,9 +65,7 @@ def classify(original: Path, st: Structure, layout: dict[str, Any]) -> list[dict
     plain = {h.idx: h for h in st.plain}
     out: list[dict[str, str]] = []
 
-    def add(
-        element: str, text: str, sure: str = "rule", reason: str = "", key: str = ""
-    ) -> None:
+    def add(element: str, text: str, sure: str = "rule", reason: str = "", key: str = "") -> None:
         out.append(
             {"element": element, "text": text[:90], "sure": sure, "reason": reason, "key": key}
         )
