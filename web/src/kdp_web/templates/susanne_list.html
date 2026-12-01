@@ -2,11 +2,12 @@
 {% block title %}KDP susanne — KDP formatter{% endblock %}
 {% block main %}
 <h1>KDP susanne</h1>
-<p class="muted">Non-fiction books. Upload a manuscript and get two things back: the analysis
-report and the formatted book. Only formatting — the text is never changed.</p>
+<p class="muted">Non-fiction books, in three steps: upload the manuscript, check what the
+tool saw, and make the book. Only formatting — the text is never changed.</p>
+{% set step = 1 %}{% include "_steps.html" %}
 
 <form method="post" action="/susanne/new" enctype="multipart/form-data" class="card next">
-  <h2 style="margin-top:0">A new book</h2>
+  <h2 style="margin-top:0">Step 1 · A new book</h2>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <label for="name">Short name for the book</label>
   <input type="text" id="name" name="name" placeholder="e.g. pe-buch" required>
@@ -24,20 +25,30 @@ report and the formatted book. Only formatting — the text is never changed.</p
     {% for b in books %}<option value="{{ b.name }}">{{ b.name }}</option>{% endfor %}
   </select>
   {% endif %}
-  <p class="muted">The original stays untouched. First the analysis: you see what the tool
-  recognised, correct any doubtful pick, and then make the book with one click.</p>
+  <p class="muted">The original stays untouched. The analysis runs first — nothing is
+  formatted until you have checked it.</p>
   <button>Upload — analyse the manuscript</button>
 </form>
 
-<h2>Formatted books</h2>
+<h2>Books</h2>
 {% if not books %}<p class="muted">Nothing yet — upload the first manuscript above.</p>{% endif %}
 {% for b in books %}
 <div class="card book">
   <div class="book-head">
     <span class="book-name">{{ b.name }}</span>
     {% if b.failed %}<span class="tag bad">failed</span>
-    {% elif b.busy %}<span class="tag warn">working on it…</span>
-    {% else %}<span class="tag ok">ready</span>{% endif %}
+    {% elif b.busy %}<span class="tag warn">step 1 · working…</span>
+    {% elif b.formatted %}<span class="tag ok">step 3 · book ready</span>
+    {% elif b.report %}<span class="tag warn">step 2 · check it</span>
+    {% else %}<span class="tag warn">working…</span>{% endif %}
+  </div>
+  <div class="actions">
+    {% if b.formatted %}
+      <a class="btn" href="/susanne/{{ b.name }}/rounds/{{ b.formatted }}">Download the e-book</a>
+      <a class="btn quiet" href="/susanne/{{ b.name }}/review">Review / new version</a>
+    {% elif b.report %}
+      <a class="btn" href="/susanne/{{ b.name }}/review">Check it &amp; make the book</a>
+    {% endif %}
   </div>
   <div class="io">
     <div class="io-col">
@@ -54,8 +65,6 @@ report and the formatted book. Only formatting — the text is never changed.</p
     <div class="io-col">
       <span class="io-label">Formatted book</span>
       {% if b.formatted %}<a href="/susanne/{{ b.name }}/rounds/{{ b.formatted }}">Download (.docx)</a>
-      <br><a class="muted" href="/susanne/{{ b.name }}/review">Review / new version</a>
-      {% elif b.report %}<a href="/susanne/{{ b.name }}/review">Review &amp; make the book</a>
       {% else %}<span class="muted">not yet</span>{% endif %}
     </div>
   </div>

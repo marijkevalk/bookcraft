@@ -1,0 +1,8 @@
+<div class="steps" aria-label="the flow">
+  {% for l in ["Upload", "Check", "Book"] %}
+    {% set n = loop.index %}
+    <span class="step {{ 'done' if n < step else 'on' if n == step else '' }}">
+      <span class="n">{{ '✓' if n < step else n }}</span>{{ l }}</span>
+    {% if not loop.last %}<span class="step-sep">→</span>{% endif %}
+  {% endfor %}
+</div>

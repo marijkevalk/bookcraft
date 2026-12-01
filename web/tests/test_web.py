@@ -159,7 +159,7 @@ def test_review_page_shows_picks_profile_and_format_button(client: TestClient, c
     page = client.get("/susanne/pe-buch/review").text
     assert "what the tool saw" in page and "Wichtig ist dies" in page
     assert "Make the book" in page and "susanne_pe_profile" in page
-    assert "Element_Inventory.html" in page and "2 chapters" in page
+    assert "Element_Inventory.html" in page and "<b>2</b> chapters" in page
     # switching profile queues profile + analyze
     res = client.post(
         "/susanne/pe-buch/profile",
@@ -234,7 +234,7 @@ def test_list_page_shows_input_and_both_outputs(client: TestClient, cfg: Config)
     _login(client)
     (d / "rounds" / "round-001" / "Element_Inventory.html").write_text("<html>inv</html>")
     page = client.get("/susanne").text
-    assert "Formatted books" in page
+    assert "Books" in page and "Upload" in page  # the three-step flow page
     assert "/susanne/pe-buch/original/v001-manuskript.docx" in page
     assert "/susanne/pe-buch/rounds/round-001/report.html" in page
     assert "/susanne/pe-buch/rounds/round-001/Element_Inventory.html" in page

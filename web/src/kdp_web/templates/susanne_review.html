@@ -1,41 +1,35 @@
 {% extends "base.html" %}
-{% block title %}{{ name }} — review — KDP susanne{% endblock %}
+{% block title %}{{ name }} — check — KDP susanne{% endblock %}
 {% block main %}
 <p class="muted"><a href="/susanne">KDP susanne</a> /</p>
 <h1>{{ name }} — what the tool saw</h1>
-<p class="muted">Nothing is formatted yet. Check what was recognised, correct any pick,
+{% set step = 2 %}{% include "_steps.html" %}
+<p class="muted">Nothing is formatted yet. Check the picks below, correct what's wrong,
 then make the book with one click.</p>
 
-<div class="grid">
-  <div class="card"><h2 style="margin-top:0">In this book</h2>
-    <ul class="files">
-      <li>{{ counts.chapters }} chapters · {{ counts.subchapters }} subchapters ·
-          {{ counts.subheadings }} subheadings</li>
-      <li>{{ counts.images }} images · {{ counts.tables }} tables ·
-          {{ counts.footnotes }} footnotes</li>
-      <li>{{ "{:,}".format(counts.words).replace(",", ".") }} words ·
-          estimated {{ pages.low }}–{{ pages.high }} print pages</li>
-    </ul>
-    <p class="muted" style="margin-bottom:0">
-      {% if inventory %}<a href="/susanne/{{ name }}/rounds/{{ round_name }}/Element_Inventory.html">The full element inventory</a> ·{% endif %}
-      <a href="/susanne/{{ name }}/rounds/{{ round_name }}/report.html">the analysis report</a></p>
+<div class="card">
+  <h2 style="margin-top:0">Step 2 · In this book</h2>
+  <div class="chips">
+    <span class="chip"><b>{{ counts.chapters }}</b> chapters</span>
+    <span class="chip"><b>{{ counts.subchapters }}</b> subchapters</span>
+    <span class="chip"><b>{{ counts.subheadings }}</b> subheadings</span>
+    <span class="chip"><b>{{ counts.images }}</b> images</span>
+    <span class="chip"><b>{{ counts.tables }}</b> tables</span>
+    <span class="chip"><b>{{ counts.footnotes }}</b> footnotes</span>
+    <span class="chip"><b>{{ "{:,}".format(counts.words).replace(",", ".") }}</b> words</span>
+    <span class="chip"><b>{{ pages.low }}–{{ pages.high }}</b> print pages (est.)</span>
   </div>
-  <form method="post" action="/susanne/{{ name }}/profile" class="card">
-    <h2 style="margin-top:0">Profile</h2>
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label for="profile">The layout flavour for this book</label>
-    <select id="profile" name="profile">
-      {% for p in profiles %}<option value="{{ p }}"{% if p == profile %} selected{% endif %}>{{ p }}</option>{% endfor %}
-    </select>
-    <button class="quiet">Switch profile — analyse again</button>
-  </form>
+  <p class="muted" style="margin-bottom:0">
+    {% if inventory %}<a href="/susanne/{{ name }}/rounds/{{ round_name }}/Element_Inventory.html">The full element inventory</a> ·{% endif %}
+    <a href="/susanne/{{ name }}/rounds/{{ round_name }}/report.html">the analysis report</a></p>
 </div>
 
 {% if questions %}
 <form method="post" action="/susanne/{{ name }}/answers" class="card">
   <h2 style="margin-top:0">The tool's picks — {{ questions|length }} line(s)</h2>
   <p class="muted">These lines could be two things; the tool chose the safest. Wrong pick?
-  Change it here — corrections are kept and used when the book is made.</p>
+  Change it here — corrections are saved (nothing is formatted yet) and used when the
+  book is made.</p>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <table>
   {% for q in questions %}
@@ -49,21 +43,34 @@ then make the book with one click.</p>
 </form>
 {% endif %}
 
-<form method="post" action="/susanne/{{ name }}/version" enctype="multipart/form-data" class="card">
-  <h2 style="margin-top:0">A newer manuscript version?</h2>
-  <p class="muted">Same book, new file: your corrections and the profile are kept, the
-  analysis runs again.</p>
+<form method="post" action="/susanne/{{ name }}/run/format" class="card next">
+  <h2 style="margin-top:0">Step 3 · All good?</h2>
+  <p class="muted">This makes the complete book (e-book, paperback, hardcover) and the
+  final report. Saved corrections are applied automatically.</p>
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <label for="manuscript">Manuscript (Word .docx)</label>
-  <input type="file" id="manuscript" name="manuscript" accept=".docx" required>
-  <button class="quiet">Upload the new version</button>
+  <button class="big">Make the book →</button>
 </form>
 
-<form method="post" action="/susanne/{{ name }}/run/format" class="card next">
-  <h2 style="margin-top:0">All good?</h2>
-  <p class="muted">This makes the complete book (e-book, paperback, hardcover) and the
-  final report. Corrections above are applied automatically.</p>
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  <button>Make the book</button>
-</form>
+<h2>More</h2>
+<div class="grid">
+  <form method="post" action="/susanne/{{ name }}/version" enctype="multipart/form-data" class="card">
+    <h2 style="margin-top:0">A newer manuscript version</h2>
+    <p class="muted">Same book, new file: corrections and profile are kept, the analysis
+    runs again.</p>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="manuscript">Manuscript (Word .docx)</label>
+    <input type="file" id="manuscript" name="manuscript" accept=".docx" required>
+    <button class="quiet">Upload the new version</button>
+  </form>
+  <form method="post" action="/susanne/{{ name }}/profile" class="card">
+    <h2 style="margin-top:0">Profile</h2>
+    <p class="muted">The layout flavour for this book.</p>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="profile">Profile</label>
+    <select id="profile" name="profile">
+      {% for p in profiles %}<option value="{{ p }}"{% if p == profile %} selected{% endif %}>{{ p }}</option>{% endfor %}
+    </select>
+    <button class="quiet">Switch — analyse again</button>
+  </form>
+</div>
 {% endblock %}
