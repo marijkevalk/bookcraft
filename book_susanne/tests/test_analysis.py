@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from docx import Document
+from docx.shared import Pt
 
 from book_susanne import docxread, structure
 from book_susanne.analysis import analyse, kdp_margin
@@ -40,14 +42,38 @@ def test_title_page_and_typed_toc_are_not_headings(manuscript: Path) -> None:
 def test_numbered_only_doubts_body_parts_not_front_titles(manuscript: Path) -> None:
     layout = load_profile()
     doc = docxread.read(manuscript)
-    st = structure.detect(
-        doc, layout["labels"]["de"], {}, {"numbered_headings_only": True}
-    )
+    st = structure.detect(doc, layout["labels"]["de"], {}, {"numbered_headings_only": True})
     for h in st.headings:
         if h.kind == "part" and (st.first_chapter is None or h.idx < st.first_chapter):
             assert h.how != "uncertain", f"front title doubted: {h.text}"
-        if h.kind == "part" and st.first_chapter is not None and h.idx > st.first_chapter:
-            assert h.how == "uncertain", f"body part not doubted: {h.text}"
+    # "Glossar" is not in the typed table of contents, so in the body it is a pick
+    glossar = next(h for h in st.headings if h.text == "Glossar")
+    assert glossar.how == "uncertain"
+
+
+def test_toc_listed_end_part_is_certain(tmp_path: Path) -> None:
+    doc = Document()
+    for text, size, bold in (
+        ("Inhaltsverzeichnis", 14, True),
+        ("1. Einleitung", 12, True),
+        ("Danksagung", 12, True),
+        ("1. Einleitung", 18, True),
+        ("Lauftext. " * 20, 11, False),
+        ("Danksagung", 18, True),
+        ("Danke an alle.", 11, False),
+    ):
+        para = doc.add_paragraph()
+        run = para.add_run(text.strip())
+        run.bold, run.font.size = bold, Pt(size)
+    path = tmp_path / "mini.docx"
+    doc.save(path)
+    layout = load_profile()
+    st = structure.detect(
+        docxread.read(path), layout["labels"]["de"], {}, {"numbered_headings_only": True}
+    )
+    thanks = next(h for h in st.headings if h.text == "Danksagung")
+    assert thanks.kind == "part" and thanks.how == "rule"
+    assert "typed table of contents" in thanks.reason
 
 
 def test_chapters_subchapters_and_parts_by_rule(manuscript: Path) -> None:
@@ -65,7 +91,7 @@ def test_chapters_subchapters_and_parts_by_rule(manuscript: Path) -> None:
 def test_doubtful_lines_are_asked_not_guessed(manuscript: Path) -> None:
     _, st, _ = run(manuscript)
     asked = {h.text for h in st.uncertain}
-    assert asked == {"Wichtig ist dies", "2.1.1 Dritte Ebene"}
+    assert asked == {"Wichtig ist dies"}
     assert all(h.reason for h in st.uncertain)
 
 

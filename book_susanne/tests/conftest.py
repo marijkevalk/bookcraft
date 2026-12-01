@@ -194,7 +194,7 @@ def make_manuscript(path: Path) -> Path:
     _para(doc, "2.1 Zweiter Teil", size=14, bold=True)
     p = _para(doc, BODY)
     p.add_run().add_picture(str(_png(tmp / "inline.png", 400, 400)), width=Cm(1.0))  # in the text
-    _para(doc, "2.1.1 Dritte Ebene", size=14, bold=True)  # third level: uncertain
+    _para(doc, "2.1.1 Dritte Ebene", size=14, bold=True)  # third level: subheading
     _para(doc, BODY)
     _para(doc, "Glossar", size=18, bold=True)
     glossary = doc.add_table(rows=2, cols=2)  # a list: needs no title

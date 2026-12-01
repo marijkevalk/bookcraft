@@ -146,11 +146,7 @@ def _classify(p: Para, b: float, front: bool, numbered_only: bool = False) -> tu
         return "text", "rule", ""
     if _N3.match(t):
         if p.bold:
-            return (
-                "subheading",
-                "uncertain",
-                "numbered at a third level (x.y.z) — no rule for that level yet",
-            )
+            return "subheading", "rule", ""
         return "text", "rule", ""
     if _N1.match(t):
         if p.bold and big:
@@ -285,6 +281,7 @@ def detect(
             st.toc_entries = entries
             break
     skip = set(st.title_lines) | set(st.toc_entries) | {st.toc_title}
+    toc_texts = {norm(p.text) for p in paras if p.idx in set(st.toc_entries)}
 
     front = True
     after_caption = False  # the previous non-empty paragraph was a caption
@@ -311,6 +308,9 @@ def detect(
             continue
         after_caption = False
         kind, how, reason = _classify(p, b, front, numbered_only)
+        if kind == "part" and how == "uncertain" and t in toc_texts:
+            # the author listed it in the typed table of contents — certain
+            kind, how, reason = "part", "rule", "listed in the typed table of contents"
         key = keys.get(p.idx, t)
         if key in answers and answers[key] in KINDS:
             kind, how, reason = answers[key], "answered", ""
