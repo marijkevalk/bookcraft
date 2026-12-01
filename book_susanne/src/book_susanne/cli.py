@@ -119,8 +119,12 @@ def analyze(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             (out / "analysis.json").write_text(json.dumps(result, indent=2, ensure_ascii=False))
             html = render_html(result, out.name.replace("-", " "))
             (out / "report.html").write_text(html)
+            items = inventory.classify(manuscript, st, layout)
+            (out / "Element_Inventory.json").write_text(
+                json.dumps(items, ensure_ascii=False)
+            )
             inv = inventory.render_html(
-                inventory.classify(manuscript, st, layout),
+                items,
                 layout,
                 _title(result, manuscript),
                 out.name.replace("-", " "),
@@ -136,6 +140,7 @@ def analyze(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
                 "report.html",
                 "Element_Inventory.pdf",
                 "Element_Inventory.html",
+                "Element_Inventory.json",
             ):
                 (out / name).unlink(missing_ok=True)
             (out / "FAILED.txt").write_text(f"{type(exc).__name__}: {exc}\n")

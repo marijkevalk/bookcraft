@@ -2,66 +2,59 @@
 {% block title %}{{ name }} — check — KDP susanne{% endblock %}
 {% block head %}
 <style>
-.struct { max-height:52vh; overflow:auto; margin-top:6px; }
-.struct table td { padding:5px 6px; }
-.lvl1 { font-weight:700; } .lvl2 { padding-left:22px; } .lvl3 { padding-left:44px; color:var(--muted); }
-.topbar { display:flex; align-items:center; justify-content:space-between; gap:10px;
-          flex-wrap:wrap; margin:10px 0 2px; }
-.topbar .chips { margin:0; }
+.rows td { padding:8px 6px; vertical-align:middle; }
+.rows td.num { text-align:right; font-weight:750; width:48px; }
+.rows .sure { color:var(--ok); } .rows .almost { color:#24478f; } .rows .unsure { color:var(--warn); }
+.rows button { margin:0; padding:5px 14px; font-size:.85rem; }
+.foot { display:flex; justify-content:space-between; align-items:center; gap:10px;
+        flex-wrap:wrap; margin-top:14px; }
+.allrows { max-height:62vh; overflow:auto; }
+.allrows td { padding:5px 6px; font-size:.9rem; }
+details.inline summary { cursor:pointer; color:var(--accent); font-size:.85rem; }
 </style>
 {% endblock %}
 {% block main %}
-<div class="topbar">
-  <div class="chips">
-    <span class="chip"><b>{{ name }}</b></span>
-    <span class="chip"><b>{{ counts.chapters }}</b> chapters</span>
-    <span class="chip"><b>{{ counts.subchapters }}</b> subchapters</span>
-    <span class="chip"><b>{{ counts.subheadings }}</b> subheadings</span>
-    <span class="chip"><b>{{ counts.images }}</b> images</span>
-    <span class="chip"><b>{{ counts.tables }}</b> tables</span>
-    <span class="chip"><b>{{ pages.low }}–{{ pages.high }}</b> pages (est.)</span>
-  </div>
-  <a class="muted" href="/susanne">← start</a>
-</div>
+<h1 style="margin:.4em 0 .5em">{{ name }} — check the analysis</h1>
 
 <div class="card">
-  <div class="actions" style="margin:0 0 4px">
-    {% if questions %}
-    <button type="button" class="quiet" style="margin-top:0"
-      onclick="document.getElementById('picks').showModal()">Fix the picks ({{ questions|length }})</button>
-    {% endif %}
-    <form method="post" action="/susanne/{{ name }}/run/format" style="display:inline">
+  <table class="rows">
+  {% for r in rows %}
+    <tr>
+      <td class="num">{{ r.n }}</td>
+      <td>{{ r.label }}</td>
+      <td>
+        {% if r.sure %}<span class="sure">{{ r.sure }} sure</span>{% endif %}
+        {% if r.almost %}{% if r.sure %} · {% endif %}<span class="almost">{{ r.almost }} almost sure</span>{% endif %}
+        {% if r.unsure %}{% if r.sure or r.almost %} · {% endif %}<span class="unsure">{{ r.unsure }} unsure</span>{% endif %}
+      </td>
+      <td style="width:76px">
+        {% if r.unsure and r.kinds %}
+        <button type="button" class="quiet" onclick="openPicks({{ r.kinds|tojson }})">Edit</button>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+    <tr><td class="num">{{ pages.low }}–{{ pages.high }}</td><td>pages (estimated)</td><td></td><td></td></tr>
+  </table>
+  <div class="foot">
+    <button type="button" class="quiet" style="margin:0"
+      onclick="document.getElementById('allelements').showModal()">The whole book, line by line</button>
+    <form method="post" action="/susanne/{{ name }}/run/format" style="margin:0">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button style="margin-top:0">Make the book →</button>
+      <button class="big" style="margin:0">Make the book →</button>
     </form>
-    <span class="muted" style="font-size:.85rem">
-      <a href="/susanne/{{ name }}/rounds/{{ round_name }}/report.html">report</a>
-      {% if inventory %} · <a href="/susanne/{{ name }}/rounds/{{ round_name }}/Element_Inventory.html">inventory</a>{% endif %}
-    </span>
-  </div>
-  <div class="struct">
-    <table>
-    {% for h in headings %}
-      <tr><td class="lvl{{ h.level }}">{{ h.text }}</td>
-      <td style="width:110px">
-        {% if h.how == "rule" %}<span class="tag ok">certain</span>
-        {% elif h.how == "answered" %}<span class="tag info">answered</span>
-        {% else %}<span class="tag warn">tool's pick</span>{% endif %}
-      </td></tr>
-    {% endfor %}
-    </table>
   </div>
 </div>
 
 <dialog id="picks">
   <form method="post" action="/susanne/{{ name }}/answers">
-    <h2 style="margin-top:0">The tool's picks — {{ questions|length }} line(s)</h2>
+    <h2 style="margin-top:0">The unsure lines</h2>
     <p class="muted">The safest choice was made for each; corrections are saved and used
     when the book is made.</p>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <table>
     {% for q in questions %}
-      <tr><td><b>{{ q.text }}</b><br><span class="muted">{{ q.reason }}</span></td>
+      <tr data-kind="{{ q.kind }}"><td><b>{{ q.text }}</b><br><span class="muted">{{ q.reason }}</span></td>
       <td style="width:160px"><select name="q:{{ q.key }}" data-text="{{ q.text }}"
         aria-label="What is this line?">
         {% for k in kinds %}<option value="{{ k }}"{% if k == q.kind %} selected{% endif %}>{{ k }}</option>{% endfor %}
@@ -85,43 +78,44 @@
     <button class="quiet">Apply — analyse again</button>
   </form>
 </dialog>
+
+<dialog id="allelements">
+  <h2 style="margin-top:0">The whole book, line by line</h2>
+  <p class="muted">Every line with what the tool made of it, how sure it is, and why.
+  Blank lines are the tool's job and are left out.</p>
+  <div class="allrows">
+    <table>
+    {% for it in items %}
+      <tr>
+        <td style="width:150px">{{ it.element }}</td>
+        <td style="width:100px">
+          {% if it.sure in ("rule", "answered") %}<span class="tag ok">sure</span>
+          {% elif it.sure == "convention" %}<span class="tag info">almost sure</span>
+          {% else %}<span class="tag warn">unsure</span>{% endif %}
+        </td>
+        <td>
+          <details class="inline"><summary>show the line</summary>
+          <span class="muted">{{ it.text }}</span></details>
+          {% if it.reason %}<div class="muted" style="font-size:.82rem">{{ it.reason }}</div>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </table>
+  </div>
+  <button class="quiet" type="button" onclick="document.getElementById('allelements').close()">Close</button>
+</dialog>
+
 <script>
+function openPicks(kinds) {
+  document.querySelectorAll("#picks tr[data-kind]").forEach(function (tr) {
+    tr.style.display = (!kinds.length || kinds.indexOf(tr.dataset.kind) >= 0) ? "" : "none";
+  });
+  document.getElementById("picks").showModal();
+}
 function unnumberedToText() {
   document.querySelectorAll("#picks select").forEach(function (s) {
     if (!/^\d/.test(s.dataset.text || "")) s.value = "text";
   });
 }
 </script>
-
-{% if inventory_pdf %}
-<details class="card" style="padding:12px 16px">
-  <summary style="cursor:pointer;color:var(--muted);font-weight:600">The element inventory (PDF)</summary>
-  <iframe src="/susanne/{{ name }}/rounds/{{ round_name }}/Element_Inventory.pdf"
-          style="width:100%;height:60vh;border:0;border-radius:10px;margin-top:10px"
-          title="Element inventory"></iframe>
-</details>
-{% endif %}
-
-<details class="card" style="padding:12px 16px">
-  <summary style="cursor:pointer;color:var(--muted);font-weight:600">More — a newer version, another profile</summary>
-  <div class="grid" style="margin-top:10px">
-    <form method="post" action="/susanne/{{ name }}/version" enctype="multipart/form-data">
-      <h2 style="margin-top:0">A newer manuscript version</h2>
-      <p class="muted">Same book, new file: corrections and profile are kept.</p>
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label for="manuscript">Manuscript (.docx)</label>
-      <input type="file" id="manuscript" name="manuscript" accept=".docx" required>
-      <button class="quiet">Upload the new version</button>
-    </form>
-    <form method="post" action="/susanne/{{ name }}/profile">
-      <h2 style="margin-top:0">Profile</h2>
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label for="profile">The layout flavour</label>
-      <select id="profile" name="profile">
-        {% for p in profiles %}<option value="{{ p }}"{% if p == profile %} selected{% endif %}>{{ p }}</option>{% endfor %}
-      </select>
-      <button class="quiet">Switch — analyse again</button>
-    </form>
-  </div>
-</details>
 {% endblock %}

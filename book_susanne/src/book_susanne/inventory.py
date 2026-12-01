@@ -41,7 +41,6 @@ ORDER = [
     "caption",
     "caption source line",
     "table",
-    "blank line",
 ]
 
 KIND_LABEL = {
@@ -66,8 +65,8 @@ def classify(original: Path, st: Structure, layout: dict[str, Any]) -> list[dict
     plain = {h.idx: h for h in st.plain}
     out: list[dict[str, str]] = []
 
-    def add(element: str, text: str, sure: str = "rule") -> None:
-        out.append({"element": element, "text": text[:90], "sure": sure})
+    def add(element: str, text: str, sure: str = "rule", reason: str = "") -> None:
+        out.append({"element": element, "text": text[:90], "sure": sure, "reason": reason})
 
     for idx, el in enumerate(children):
         if el.tag == qn("w:tbl"):
@@ -84,14 +83,13 @@ def classify(original: Path, st: Structure, layout: dict[str, Any]) -> list[dict
             add("typed contents line", text)
             continue
         if _is_empty(el):
-            add("blank line", "")
-            continue
+            continue  # blank lines are the tool's job, not the reader's list
         if idx in titles:
             add("title-page line", text)
             continue
         h = heads.get(idx)
         if h is not None:
-            add("front title" if idx < first else KIND_LABEL[h.kind], text, h.how)
+            add("front title" if idx < first else KIND_LABEL[h.kind], text, h.how, h.reason)
             continue
         if idx in caps:
             add("caption", text)
@@ -118,7 +116,10 @@ def classify(original: Path, st: Structure, layout: dict[str, Any]) -> list[dict
             add("quote / letter line", text, "convention")
             continue
         hp = plain.get(idx)
-        add("body paragraph", text, hp.how if hp is not None else "rule")
+        if hp is not None:
+            add("body paragraph", text, hp.how, hp.reason)
+        else:
+            add("body paragraph", text)
     return out
 
 

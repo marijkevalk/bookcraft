@@ -158,13 +158,25 @@ def _fake_book(cfg: Config) -> Path:
 
 def test_review_page_shows_picks_profile_and_format_button(client: TestClient, cfg: Config) -> None:
     d = _fake_book(cfg)
-    (d / "rounds" / "round-001" / "Element_Inventory.html").write_text("<html>inv</html>")
+    (d / "rounds" / "round-001" / "Element_Inventory.json").write_text(
+        json.dumps(
+            [
+                {"element": "chapter title", "text": "1. Einleitung", "sure": "rule", "reason": ""},
+                {
+                    "element": "subheading",
+                    "text": "Wichtig ist dies",
+                    "sure": "uncertain",
+                    "reason": "bold at body size",
+                },
+            ]
+        )
+    )
     csrf = _login(client)
     page = client.get("/susanne/pe-buch/review").text
-    assert "1. Einleitung" in page and "Wichtig ist dies" in page
-    assert "certain" in page and "pick</span>" in page and "Fix the picks" in page
-    assert "Make the book" in page and "susanne_pe_profile" in page
-    assert "Element_Inventory.html" in page and "<b>2</b> chapters" in page
+    assert "chapter headings" in page and "1 sure" in page and "1 unsure" in page
+    assert "Wichtig ist dies" in page  # in the picks dialog
+    assert "Make the book" in page and "The whole book, line by line" in page
+    assert "Edit" in page
     # switching profile queues profile + analyze
     res = client.post(
         "/susanne/pe-buch/profile",

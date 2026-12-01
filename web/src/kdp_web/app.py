@@ -397,10 +397,52 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             return back("/susanne", "No analysis yet — upload the manuscript first.")
         a = json.loads((latest / "analysis.json").read_text())
         overrides = settings.get("overrides") or {}
+        items: list[dict[str, str]] = []
+        inv_json = latest / "Element_Inventory.json"
+        if inv_json.exists():
+            items = json.loads(inv_json.read_text())
+        # one row per element type: count + how sure, in reading order
+        buckets = {
+            "chapter title": ("chapter headings", ("chapter",)),
+            "part title": ("chapter headings", ("part",)),
+            "subchapter title": ("subchapter headings", ("subchapter",)),
+            "subheading": ("subsub headings", ("subheading",)),
+            "body paragraph": ("paragraphs", ("text",)),
+            "list item": ("list items", ()),
+            "quote / letter line": ("quote and letter lines", ()),
+            "quote attribution": ("quote attributions", ()),
+            "figure": ("images", ()),
+            "caption": ("captions", ()),
+            "caption source line": ("caption sources", ()),
+            "table": ("tables", ()),
+            "title-page line": ("title-page lines", ()),
+            "imprint line": ("imprint lines", ()),
+            "front title": ("front titles", ()),
+            "front text": ("front text lines", ()),
+            "contents title": ("contents titles", ()),
+            "typed contents line": ("typed contents lines", ()),
+        }
+        rows: dict[str, dict[str, Any]] = {}
+        for it in items:
+            label, kinds = buckets.get(it["element"], (it["element"], ()))
+            row = rows.setdefault(
+                label,
+                {"label": label, "kinds": list(kinds), "n": 0, "sure": 0, "almost": 0, "unsure": 0},
+            )
+            row["n"] += 1
+            sure = it.get("sure", "rule")
+            if sure in ("rule", "answered"):
+                row["sure"] += 1
+            elif sure == "convention":
+                row["almost"] += 1
+            else:
+                row["unsure"] += 1
         return page(
             request,
             "susanne_review.html",
             name=name,
+            rows=list(rows.values()),
+            items=items,
             headings=a["structure"]["headings"],
             numbered_only=bool((overrides.get("detection") or {}).get("numbered_headings_only")),
             counts=a["counts"],

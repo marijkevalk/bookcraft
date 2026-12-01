@@ -170,6 +170,14 @@ def _classify(p: Para, b: float, front: bool, numbered_only: bool = False) -> tu
         return "text", "rule", ""
     # unnumbered
     if p.bold and big:
+        if numbered_only:
+            # this book numbers its headings: a large unnumbered bold line is
+            # probably a part (glossary, thanks) but shows as a pick
+            return (
+                "part",
+                "uncertain",
+                "unnumbered but large — a part like the glossary, or emphasised text?",
+            )
         return "part", "rule", ""
     if front:
         return "text", "rule", ""
