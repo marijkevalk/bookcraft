@@ -83,6 +83,47 @@ The client welcomes better proposals ("wenn es anders sein sollte weil es
 besser ist gerne Bescheid sagen"). Every deviation we propose is listed in the
 report of Delivery 1 (F9).
 
+## The element vocabulary (2026-12-01, Marijke)
+
+A book is a **flat sequence of elements** — no containers: a chapter is its
+title element, and what follows simply follows. Everything the tool does is
+one of: classify a paragraph as an element, apply that element's rule, apply
+its neighbour rules, and check it. Neighbour-rule provenance: **[fixed]** =
+universal typography, never changes per book; **[profile]** = a value in the
+profile, per flavour; **[convention]** = how this manuscript marks the
+element, recalibrated per book. Anything not recognised stays exactly as the
+manuscript has it, and doubt is listed with the tool's picks in the report.
+
+| Element | Recognised by | Rule (profile key) | Neighbour rules | Checks |
+|---|---|---|---|---|
+| Title-page line | large lines before anything else | kept exactly as the manuscript, blank lines included | page-fill blanks above a page break removed [fixed] | 3.7 |
+| Imprint line | front matter after the title page | 9 pt (`front.imprint_size_pt`) | starts page 2; holds together on one page [fixed] | 3.7 |
+| Front title (dedication …) | unnumbered large bold before the contents | centred (`front.title_size_pt`, `front.title_offset_page`), own page | — | 3.7 |
+| Chapter title | "N." + large + bold, or a heading style | 18 pt, new page, 0.12 down (`chapter`) | spacer carries the page break [fixed]; no blank above [fixed] | 3.1, 4.1, 12.3 |
+| Part title (Danksagung, Glossar …) | unnumbered large bold after the contents | as chapter, in the contents | trailing colon removed (0.21) [fixed] | 3.1, 4.1 |
+| Subchapter title | "N.N(.N)" + bold/size | 14 pt, 18 pt before (`subchapter`); number gets a tab (0.15) | the paragraph above gives up its space-after [fixed]; no blank above [fixed] | 15.11 |
+| Subheading | short bold title-like line (a sentence-like line stays text — safe pick) | 12 pt, 12 pt before (`subheading`) | same as subchapter [fixed] | 15.11, picks in report |
+| Body paragraph | everything else | body size/line/align (`body`; e-book ragged right) | a broken sentence rejoins at line distance [fixed] | 1.x, 2.x |
+| List item | Word numbering or a List style | bullet, indent, line distance between items (`list`) | intro line at line distance above [fixed]; keeps its line breaks in the e-book [fixed] | 15.10 |
+| List follow-up line ("→ …") | indented (or stray-space-"indented") line after an item | the item's text indent [fixed] | part of the list block [fixed] | 15.10 |
+| Quote | italic — or plain — paragraph(s) before an attribution | body style, emphasis and colour kept | keeps line breaks in the e-book; mid-sentence splits bind [fixed] | 15.9, 2.x |
+| Quote attribution | short coloured italic line (colour majority, ≤ `quote.attribution_max_chars`) [convention] | colour kept | tight under its quote, same page; no blank above [fixed] | 15.9 |
+| Letter block | italic block with italic blank lines [convention] | the manuscript's exact blank-line rhythm | holds together; moves to its own page as one piece [fixed] | 11.8/13.2 exemptions |
+| Figure | image paragraph | centred, at most text width, never enlarged | keeps with its caption [fixed] | 6.x |
+| Caption | label + number ("Abbildung 3.1:") [convention: `labels`] | 9 pt, label bold, SEQ numbering (`caption`) | tight above its source (`caption.source_gap_pt`); 6 pt after a table (`caption.after_table_pt`) [profile] | 7.x |
+| Caption source line | "Quelle: …" or smaller text under a caption [convention] | 8 pt (`caption.source_size_pt`) | belongs to the image block [fixed] | 7.x |
+| Table | a Word table | 9 pt, full grid, bold header (`table`); numbers right per column (`table.numeric_column_share`) | cells vertically centred; row height from its text [fixed] | 8.x |
+| Footnote | Word footnote | 8.5 pt (`footnote`) | — | 9.x |
+| Sources entry | paragraph in the sources section | hanging indent (`sources`) | — | — |
+| Generated: contents, lists, spacer | made by the tool | no dot leaders, page numbers, 0.75 cm gap (`toc.number_gap_cm`), hanging indent in the lists | placed after the imprint / at the back [fixed] | 4.x |
+
+Not elements: blank lines (spacing residue — kept or removed by the rules
+above) and page breaks (always a consequence of element rules). Page
+furniture — margins, font, page numbers, running heads — is the profile's
+general layer, not part of the sequence. Adding an element is always the same
+four steps: a recognition rule, a profile rule, neighbour rules if needed,
+and a check.
+
 ## Functional requirements (MVP)
 
 Each step is a separate run; the tool never moves on to the next step by itself
