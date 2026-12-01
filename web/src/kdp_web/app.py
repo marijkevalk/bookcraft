@@ -140,11 +140,13 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         return res
 
     # --- start ----------------------------------------------------------------
-    @app.get("/", response_class=HTMLResponse)
+    @app.get("/")
     def home(request: Request) -> Response:
         if (r := guard(request)) is not None:
             return r
-        return page(request, "home.html")
+        # one option only (2026-12-01, Marijke): straight to KDP susanne;
+        # /romans stays reachable by its URL
+        return RedirectResponse("/susanne", status_code=303)
 
     # --- KDP susanne ------------------------------------------------------------
     def book_card(d: Path) -> dict[str, Any]:
