@@ -63,10 +63,11 @@ def classify(original: Path, st: Structure, layout: dict[str, Any]) -> list[dict
     sources = set(st.source_lines)
     first = st.first_chapter if st.first_chapter is not None else 0
     attr_max = int(layout.get("quote", {}).get("attribution_max_chars", 120))
+    plain = {h.idx: h for h in st.plain}
     out: list[dict[str, str]] = []
 
-    def add(element: str, text: str) -> None:
-        out.append({"element": element, "text": text[:90]})
+    def add(element: str, text: str, sure: str = "rule") -> None:
+        out.append({"element": element, "text": text[:90], "sure": sure})
 
     for idx, el in enumerate(children):
         if el.tag == qn("w:tbl"):
@@ -90,7 +91,7 @@ def classify(original: Path, st: Structure, layout: dict[str, Any]) -> list[dict
             continue
         h = heads.get(idx)
         if h is not None:
-            add("front title" if idx < first else KIND_LABEL[h.kind], text)
+            add("front title" if idx < first else KIND_LABEL[h.kind], text, h.how)
             continue
         if idx in caps:
             add("caption", text)
@@ -111,12 +112,13 @@ def classify(original: Path, st: Structure, layout: dict[str, Any]) -> list[dict
             add("list item", text)
             continue
         if _is_attribution(el, attr_max):
-            add("quote attribution", text)
+            add("quote attribution", text, "convention")
             continue
         if _is_italic_para(el):
-            add("quote / letter line", text)
+            add("quote / letter line", text, "convention")
             continue
-        add("body paragraph", text)
+        hp = plain.get(idx)
+        add("body paragraph", text, hp.how if hp is not None else "rule")
     return out
 
 
@@ -221,13 +223,25 @@ def render_html(
         f"<td class='small'>{_e(settings.get(e, ''))}</td></tr>"
         for e in order
     )
+    sure_tag = {
+        "rule": ("rule", "certain"),
+        "answered": ("answered", "answered"),
+        "uncertain": ("uncertain", "tool's pick"),
+        "convention": ("conv", "convention"),
+    }
+
+    def tag(i: dict[str, str]) -> str:
+        cls, label = sure_tag.get(i.get("sure", "rule"), ("rule", "certain"))
+        return f"<span class='tag {cls}'>{label}</span>"
+
     seq_rows = "".join(
         f"<tr><td class='num'>{n + 1}</td><td>{_e(i['element'])}</td>"
-        f"<td class='small'>{_e(i['text'])}</td></tr>"
+        f"<td>{tag(i)}</td><td class='small'>{_e(i['text'])}</td></tr>"
         for n, i in enumerate(items)
     )
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<title>Element inventory — {escape(title)}</title><style>{CSS}</style></head><body>
+<title>Element inventory — {escape(title)}</title>
+<style>{CSS}.tag.conv {{ background: #eee7fb; color: #5b3fa0; }}</style></head><body>
 <h1>Element inventory</h1>
 <p class="sub">{_e(title)} · {_e(round_name)} · before formatting</p>
 <p>The book as the tool sees it, before anything is formatted: a flat sequence of
@@ -239,5 +253,10 @@ then the whole book, element by element. A wrong classification can be corrected
 <th>Settings applied</th></tr>
 {count_rows}</table>
 <h2 class="pb">The whole book, element by element</h2>
-<table><tr><th class="num">#</th><th>Element</th><th>Text</th></tr>{seq_rows}</table>
+<p class="small">How sure the tool is of each line:
+<span class="tag rule">certain</span> a rule decided ·
+<span class="tag answered">answered</span> you corrected it ·
+<span class="tag uncertain">tool's pick</span> the safest choice, correctable ·
+<span class="tag conv">convention</span> recognised by this manuscript's own convention.</p>
+<table><tr><th class="num">#</th><th>Element</th><th>Sure?</th><th>Text</th></tr>{seq_rows}</table>
 </body></html>"""
