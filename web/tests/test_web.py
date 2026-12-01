@@ -162,7 +162,7 @@ def test_review_page_shows_picks_profile_and_format_button(client: TestClient, c
     csrf = _login(client)
     page = client.get("/susanne/pe-buch/review").text
     assert "1. Einleitung" in page and "Wichtig ist dies" in page
-    assert "certain" in page and "tool&#39;s pick" in page and "Fix the picks" in page
+    assert "certain" in page and "pick</span>" in page and "Fix the picks" in page
     assert "Make the book" in page and "susanne_pe_profile" in page
     assert "Element_Inventory.html" in page and "<b>2</b> chapters" in page
     # switching profile queues profile + analyze
