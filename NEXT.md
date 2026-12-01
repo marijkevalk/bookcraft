@@ -41,7 +41,11 @@ Read this first when picking the work back up.
    Answered 2026-12-02: no cut paragraphs (widow control, already on), tables on
    one page when they fit (built), uniform table-row spacing (built), bold
    lead-ins streamlined (blank removal does this) — nothing new to build.
-4. Later, noted in the PRD: per-element previews with live adjustment;
+4. Print flow parked (2026-12-02): format is e-book only, so `print-pdf` can
+   no longer source Paperback/Hardcover DOCX from the format round — when the
+   print editions return, print-pdf must build them itself (or format grows a
+   --print flag). The deploy smoke skips the print steps until then.
+5. Later, noted in the PRD: per-element previews with live adjustment;
    interactive analysis when whole blocks are doubtful; I12 (romans as
    `sk_romans_profile` on this engine) after the second-book proof (I11).
 
