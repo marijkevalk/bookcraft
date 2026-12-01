@@ -24,6 +24,14 @@ then make the book with one click.</p>
     <a href="/susanne/{{ name }}/rounds/{{ round_name }}/report.html">the analysis report</a></p>
 </div>
 
+{% if inventory_pdf %}
+<div class="card" style="padding:10px">
+  <iframe src="/susanne/{{ name }}/rounds/{{ round_name }}/Element_Inventory.pdf"
+          style="width:100%;height:60vh;border:0;border-radius:10px"
+          title="Element inventory"></iframe>
+</div>
+{% endif %}
+
 {% if questions %}
 <form method="post" action="/susanne/{{ name }}/answers" class="card">
   <h2 style="margin-top:0">The tool's picks — {{ questions|length }} line(s)</h2>

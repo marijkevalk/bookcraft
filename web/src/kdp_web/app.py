@@ -409,6 +409,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             kinds=KINDS,
             round_name=latest.name,
             inventory=(latest / "Element_Inventory.html").exists(),
+            inventory_pdf=(latest / "Element_Inventory.pdf").exists(),
             profile=str(settings.get("profile", "default_profile")),
             profiles=PROFILES,
             msg=msg,
@@ -731,7 +732,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
     @app.middleware("http")
     async def headers(request: Request, call_next: Any) -> Response:
         res: Response = await call_next(request)
-        res.headers.setdefault("X-Frame-Options", "DENY")
+        res.headers.setdefault("X-Frame-Options", "SAMEORIGIN")  # the review embeds our own PDF
         res.headers.setdefault("X-Content-Type-Options", "nosniff")
         res.headers.setdefault("Referrer-Policy", "no-referrer")
         return res

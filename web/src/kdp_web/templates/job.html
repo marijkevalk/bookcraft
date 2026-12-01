@@ -1,14 +1,36 @@
 {% extends "base.html" %}
 {% block title %}{{ job.title }} — KDP formatter{% endblock %}
-{% block head %}{% if job.status in ("queued", "running") %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block head %}
+{% if job.status in ("queued", "running") %}<meta http-equiv="refresh" content="3">
+{% elif job.status == "done" %}<meta http-equiv="refresh" content="0;url={{ job.link }}">
+{% endif %}
+<style>
+.single { max-width:560px; margin:28px auto 0; text-align:center; }
+.spin { width:38px; height:38px; margin:6px auto 14px; border-radius:50%;
+  border:4px solid #e3e7f2; border-top-color:var(--accent); animation:sp 0.9s linear infinite; }
+@keyframes sp { to { transform:rotate(360deg); } }
+details.tech { text-align:left; margin-top:14px; }
+details.tech summary { cursor:pointer; color:var(--muted); font-size:.88rem; font-weight:600; }
+</style>
+{% endblock %}
 {% block main %}
-<h1>{{ job.title }}</h1>
+<div class="single">
 <div class="card">
-  {% if job.status == "queued" %}<span class="tag">waiting for another step to finish</span>
-  {% elif job.status == "running" %}<span class="tag warn">running — this page refreshes by itself</span>
-  {% elif job.status == "done" %}<span class="tag ok">done</span>
-  {% else %}<span class="tag bad">failed</span>{% endif %}
-  {% if job.status in ("done", "failed") %}<p><a href="{{ job.link }}">Back to the book</a></p>{% endif %}
+  {% if job.status in ("queued", "running") %}
+    <div class="spin" aria-hidden="true"></div>
+    <h2 style="margin:0">{{ job.title }}</h2>
+    <p class="muted">{% if job.status == "queued" %}Waiting for another step to finish…
+    {% else %}Working on it — you move on automatically when it is done.{% endif %}</p>
+  {% elif job.status == "done" %}
+    <h2 style="margin:0">Done <span class="tag ok">done</span></h2>
+    <p class="muted">One moment — <a href="{{ job.link }}">continue</a>.</p>
+  {% else %}
+    <h2 style="margin:0">Something went wrong <span class="tag bad">failed</span></h2>
+    <p class="muted">Nothing was changed. <a href="{{ job.link }}">Back</a> and try again,
+    or show Marijke the details below.</p>
+    {% if job.log %}<details class="tech"><summary>Technical details</summary>
+    <pre>{{ job.log }}</pre></details>{% endif %}
+  {% endif %}
 </div>
-{% if job.log %}<pre>{{ job.log }}</pre>{% endif %}
+</div>
 {% endblock %}
