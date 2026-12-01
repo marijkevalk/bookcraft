@@ -179,6 +179,33 @@ def settings_lines(layout: dict[str, Any]) -> dict[str, str]:
     }
 
 
+def recognition_lines() -> dict[str, str]:
+    """Per element, how the tool recognises it — the same wording as the PRD's
+    element table, so the inventory explains itself."""
+    return {
+        "title-page line": "large lines before anything else",
+        "imprint line": "front matter after the title page",
+        "front title": "unnumbered large bold before the contents",
+        "front text": "front matter under a front title",
+        "contents title": "the contents word of the book's language",
+        "typed contents line": "lines under it that mirror the headings",
+        "chapter title": "“N.” + large + bold, or a heading style",
+        "part title": "unnumbered large bold after the contents",
+        "subchapter title": "“N.N(.N)” + bold or size",
+        "subheading": "short bold title-like line (a sentence-like line stays text)",
+        "body paragraph": "everything else",
+        "list item": "Word numbering or a List style",
+        "list follow-up line": "indented line directly after an item",
+        "quote / letter line": "an all-italic paragraph",
+        "quote attribution": "short coloured italic line (colour majority)",
+        "figure": "a paragraph holding only an image",
+        "caption": "label + number (“Abbildung 3.1:”)",
+        "caption source line": "“Quelle: …” or smaller text under a caption",
+        "table": "a Word table",
+        "blank line": "no text and no content",
+    }
+
+
 def render_html(
     items: list[dict[str, str]], layout: dict[str, Any], title: str, round_name: str
 ) -> str:
@@ -187,8 +214,10 @@ def render_html(
     counts = Counter(i["element"] for i in items)
     order = [e for e in ORDER if e in counts] + sorted(set(counts) - set(ORDER))
     settings = settings_lines(layout)
+    recognised = recognition_lines()
     count_rows = "".join(
         f"<tr><td>{_e(e)}</td><td class='num'>{counts[e]}</td>"
+        f"<td class='small'>{_e(recognised.get(e, ''))}</td>"
         f"<td class='small'>{_e(settings.get(e, ''))}</td></tr>"
         for e in order
     )
@@ -206,7 +235,8 @@ elements. First how many of each, with the settings the formatted book will appl
 then the whole book, element by element. A wrong classification can be corrected
 (the tool's picks are in the analysis report) — the next run keeps the correction.</p>
 <h2>Counts and settings</h2>
-<table><tr><th>Element</th><th class="num">Count</th><th>Settings applied</th></tr>
+<table><tr><th>Element</th><th class="num">Count</th><th>Recognised by</th>
+<th>Settings applied</th></tr>
 {count_rows}</table>
 <h2 class="pb">The whole book, element by element</h2>
 <table><tr><th class="num">#</th><th>Element</th><th>Text</th></tr>{seq_rows}</table>
