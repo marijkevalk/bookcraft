@@ -170,9 +170,11 @@ def _classify(p: Para, b: float, front: bool, numbered_only: bool = False) -> tu
         return "text", "rule", ""
     # unnumbered
     if p.bold and big:
-        if numbered_only:
-            # this book numbers its headings: a large unnumbered bold line is
-            # probably a part (glossary, thanks) but shows as a pick
+        if numbered_only and not front:
+            # this book numbers its headings: a large unnumbered bold line in
+            # the body is probably a part (glossary, thanks) but shows as a
+            # pick. In the front matter (title page, dedication) it stays a
+            # certain front title — numbering never applies there.
             return (
                 "part",
                 "uncertain",

@@ -37,6 +37,19 @@ def test_title_page_and_typed_toc_are_not_headings(manuscript: Path) -> None:
     assert heading(st, "1. Einleitung").idx > max(st.toc_entries)
 
 
+def test_numbered_only_doubts_body_parts_not_front_titles(manuscript: Path) -> None:
+    layout = load_profile()
+    doc = docxread.read(manuscript)
+    st = structure.detect(
+        doc, layout["labels"]["de"], {}, {"numbered_headings_only": True}
+    )
+    for h in st.headings:
+        if h.kind == "part" and (st.first_chapter is None or h.idx < st.first_chapter):
+            assert h.how != "uncertain", f"front title doubted: {h.text}"
+        if h.kind == "part" and st.first_chapter is not None and h.idx > st.first_chapter:
+            assert h.how == "uncertain", f"body part not doubted: {h.text}"
+
+
 def test_chapters_subchapters_and_parts_by_rule(manuscript: Path) -> None:
     _, st, _ = run(manuscript)
     assert heading(st, "1. Einleitung").kind == "chapter"
