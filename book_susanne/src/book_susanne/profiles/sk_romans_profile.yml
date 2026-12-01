@@ -79,3 +79,6 @@ font_metrics:
 front: {title_size_pt: 16, title_offset_page: 0.25, imprint_size_pt: 9}
 toc: {number_gap_cm: 0.75}
 quote: {attribution_max_chars: 120}
+
+# recognition hints a book can override (book-susanne set detection.…)
+detection: {numbered_headings_only: false}

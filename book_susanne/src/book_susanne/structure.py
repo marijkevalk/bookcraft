@@ -114,7 +114,9 @@ def answer_keys(doc: Doc) -> dict[int, str]:
     return keys
 
 
-def _classify(p: Para, b: float, front: bool) -> tuple[str, str, str]:
+def _classify(
+    p: Para, b: float, front: bool, numbered_only: bool = False
+) -> tuple[str, str, str]:
     """(kind, how, reason) for one paragraph — the rules."""
     t = norm(p.text)
     big, mid, plus = p.size >= b * 1.4, p.size >= b * 1.2, p.size >= b * 1.05
@@ -173,6 +175,14 @@ def _classify(p: Para, b: float, front: bool) -> tuple[str, str, str]:
         return "part", "rule", ""
     if front:
         return "text", "rule", ""
+    if numbered_only and p.bold:
+        # this book numbers all its headings (detection.numbered_headings_only):
+        # an unnumbered bold line below part size stays text, correctable
+        return (
+            "text",
+            "uncertain",
+            "unnumbered — this book's headings all carry numbers; kept as text",
+        )
     if p.bold and mid:
         return (
             "subheading",
@@ -228,13 +238,19 @@ def _is_source_line(t: str, labels: dict[str, Any], p: Para, body: float) -> boo
     return names or (0 < p.size < body - 0.25 and not p.bold)
 
 
-def detect(doc: Doc, labels: dict[str, Any], answers: dict[str, str]) -> Structure:
+def detect(
+    doc: Doc,
+    labels: dict[str, Any],
+    answers: dict[str, str],
+    detection: dict[str, Any] | None = None,
+) -> Structure:
     b = body_size(doc)
     st = Structure(body_size=b)
     paras = [p for p in doc.paragraphs if not p.empty]
     keys = answer_keys(doc)
     caps = caption_regex(labels)
     toc_words = {norm(w).lower() for w in labels.get("toc", [])}
+    numbered_only = bool((detection or {}).get("numbered_headings_only"))
 
     # Title page: leading large lines before anything else.
     i = 0
@@ -286,7 +302,7 @@ def detect(doc: Doc, labels: dict[str, Any], answers: dict[str, str]) -> Structu
             after_caption = False
             continue
         after_caption = False
-        kind, how, reason = _classify(p, b, front)
+        kind, how, reason = _classify(p, b, front, numbered_only)
         key = keys.get(p.idx, t)
         if key in answers and answers[key] in KINDS:
             kind, how, reason = answers[key], "answered", ""

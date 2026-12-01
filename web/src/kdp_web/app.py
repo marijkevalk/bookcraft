@@ -396,10 +396,13 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         if latest is None:
             return back("/susanne", "No analysis yet — upload the manuscript first.")
         a = json.loads((latest / "analysis.json").read_text())
+        overrides = settings.get("overrides") or {}
         return page(
             request,
             "susanne_review.html",
             name=name,
+            headings=a["structure"]["headings"],
+            numbered_only=bool((overrides.get("detection") or {}).get("numbered_headings_only")),
             counts=a["counts"],
             pages=a["pages"],
             questions=[
@@ -441,6 +444,25 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         if d is None:
             return back("/susanne", "No such book.")
         return page(request, "susanne_done.html", b=book_card(d), msg=msg)
+
+    @app.post("/susanne/{name}/detection")
+    def susanne_detection(
+        request: Request, name: str, numbered: str = Form("off"), csrf: str = Form("")
+    ) -> Response:
+        if (r := guard(request, csrf, post=True)) is not None:
+            return r
+        if book_dir(name) is None:
+            return back("/susanne", "No such book.")
+        value = "true" if numbered == "on" else "false"
+        job = jobs.submit(
+            f"{name}: recognition changed — analyse again",
+            f"/susanne/{name}/review",
+            [
+                susanne("set", "--name", name, "detection.numbered_headings_only", value),
+                susanne("analyze", "--name", name),
+            ],
+        )
+        return RedirectResponse(f"/jobs/{job}", status_code=303)
 
     @app.post("/susanne/{name}/version")
     async def susanne_version(

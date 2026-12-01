@@ -112,7 +112,7 @@ def analyze(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
         lang = str(layout.get("language", "de-DE")).split("-")[0].lower()
         labels = layout["labels"].get(lang) or layout["labels"]["de"]
         doc = docxread.read(manuscript)
-        st = structure.detect(doc, labels, book.answers())
+        st = structure.detect(doc, labels, book.answers(), layout.get("detection"))
         result = analyse(doc, st, layout, manuscript)
         out = book.new_round()
         try:
@@ -160,7 +160,7 @@ def _analysed(book: Book) -> tuple[Any, Any, dict[str, Any], dict[str, Any], Pat
     lang = str(layout.get("language", "de-DE")).split("-")[0].lower()
     labels = layout["labels"].get(lang) or layout["labels"]["de"]
     doc = docxread.read(manuscript)
-    st = structure.detect(doc, labels, book.answers())
+    st = structure.detect(doc, labels, book.answers(), layout.get("detection"))
     return doc, st, analyse(doc, st, layout, manuscript), layout, manuscript
 
 
@@ -877,6 +877,28 @@ def print_pdf(book_dir: str | None, name: str | None) -> None:
     except Exception as exc:
         raise _failed_round(out, exc) from exc
     _summary(out, pages, [r for _, rs in sets for r in rs])
+
+
+@cli.command("set")
+@click.option("--book", "book_dir", type=click.Path(file_okay=False))
+@click.option("--name")
+@click.argument("key")
+@click.argument("value")
+def set_override(book_dir: str | None, name: str | None, key: str, value: str) -> None:
+    """Set a per-book override (dotted KEY, e.g. detection.numbered_headings_only)."""
+    import yaml as _yaml
+
+    book = _book(book_dir, name)
+    data = book.settings()
+    node = data.setdefault("overrides", {})
+    parts = [p for p in key.split(".") if p]
+    if not parts:
+        raise click.ClickException("empty key")
+    for part in parts[:-1]:
+        node = node.setdefault(part, {})
+    node[parts[-1]] = _yaml.safe_load(value)
+    book.save_settings(data)
+    click.echo(f"{key} = {node[parts[-1]]!r}")
 
 
 @cli.command("adopt")
