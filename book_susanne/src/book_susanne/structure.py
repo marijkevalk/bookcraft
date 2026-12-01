@@ -114,9 +114,7 @@ def answer_keys(doc: Doc) -> dict[int, str]:
     return keys
 
 
-def _classify(
-    p: Para, b: float, front: bool, numbered_only: bool = False
-) -> tuple[str, str, str]:
+def _classify(p: Para, b: float, front: bool, numbered_only: bool = False) -> tuple[str, str, str]:
     """(kind, how, reason) for one paragraph — the rules."""
     t = norm(p.text)
     big, mid, plus = p.size >= b * 1.4, p.size >= b * 1.2, p.size >= b * 1.05

@@ -136,7 +136,7 @@ def _fake_book(cfg: Config) -> Path:
                     "kind": "subheading",
                     "reason": "bold at body size",
                 }
-            ]
+            ],
         },
         "images": [],
         "counts": {
