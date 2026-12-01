@@ -1,5 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Log in — KDP formatter{% endblock %}
+{% block head %}
+<style>
+.pw-wrap { position:relative; }
+.pw-wrap input { padding-right:46px; }
+button.eye { position:absolute; right:6px; top:50%; transform:translateY(-50%);
+  background:none; border:0; color:var(--muted); margin:0; padding:6px 8px;
+  line-height:0; cursor:pointer; border-radius:8px; }
+button.eye:hover { color:var(--ink); filter:none; }
+button.eye:active { transform:translateY(-50%); }
+</style>
+{% endblock %}
 {% block main %}
 <h1>Log in</h1>
 {% if not configured %}
@@ -7,11 +18,24 @@
 {% else %}
 <form method="post" action="/login" class="card">
   <label for="password">Password</label>
-  <input type="password" id="password" name="password" autocomplete="current-password" required autofocus>
-  <label style="display:flex;align-items:center;gap:7px;font-weight:400;font-size:.92rem;color:var(--muted)"><input type="checkbox" style="margin:0"
-    onchange="document.getElementById('password').type = this.checked ? 'text' : 'password'">
-    Show password</label>
+  <div class="pw-wrap">
+    <input type="password" id="password" name="password" autocomplete="current-password" required autofocus>
+    <button type="button" class="eye" aria-label="Hold to show the password" title="Hold to show"
+      onpointerdown="pw(true)" onpointerup="pw(false)" onpointerleave="pw(false)"
+      onpointercancel="pw(false)" oncontextmenu="return false"
+      onkeydown="if(event.key===' '||event.key==='Enter'){event.preventDefault();pw(true)}"
+      onkeyup="pw(false)">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/>
+        <circle cx="12" cy="12" r="2.8"/>
+      </svg>
+    </button>
+  </div>
   <button>Log in</button>
 </form>
+<script>
+function pw(show) { document.getElementById("password").type = show ? "text" : "password"; }
+</script>
 {% endif %}
 {% endblock %}
