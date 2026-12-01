@@ -842,12 +842,23 @@ def _is_coloured_para(el: Any) -> bool:
     return coloured > plain
 
 
-def _is_attribution(el: Any, max_chars: int = 120) -> bool:
+def _is_attribution(el: Any, max_chars: int = 160) -> bool:
     """A quote's attribution: a short coloured italic line. A long coloured
     paragraph is quote text the manuscript coloured itself (2026-11-30)."""
     return (
         _is_italic_para(el) and _is_coloured_para(el) and 0 < len(norm(_para_text(el))) <= max_chars
     )
+
+
+def _attr_after_quote(prev: Any, el: Any, max_chars: int) -> bool:
+    """A plain short line directly under an all-italic quote, not closed by a
+    full stop, reads as the quote's attribution too — some manuscripts set the
+    name without colour or italics (2026-12-02, Marijke)."""
+    if prev is None or not _is_italic_para(prev):
+        return False
+    t = norm(_para_text(el))
+    ends = t.rstrip('\u201c\u201d"\u00bb\u00ab').endswith((".", "!", "?", ":", "\u2026"))
+    return 0 < len(t) <= max_chars and not ends
 
 
 def _is_empty(el: Any) -> bool:
@@ -1747,6 +1758,15 @@ def format_book(
         for r in el.iter(qn("w:r")):
             _clean_run(r, lang)
         list_item = _keep_list_numbering(el, doc)
+        if list_item:
+            # the bullet renders in the paragraph mark's colour; a manuscript
+            # that typed coloured text into an item leaves a coloured bullet
+            # behind (2026-12-02, Marijke) — the mark loses its colour
+            ppr_mark = el.find(qn("w:pPr"))
+            rpr_mark = ppr_mark.find(qn("w:rPr")) if ppr_mark is not None else None
+            if rpr_mark is not None:
+                for ce in rpr_mark.findall(qn("w:color")):
+                    rpr_mark.remove(ce)
         _clean_paragraph(el, keep=("ind",))
         if sources_section and not list_item:
             _set_style(el, doc, roles["sources"])
@@ -1754,7 +1774,9 @@ def format_book(
             _set_style(el, doc, roles["list"])
         else:
             _set_style(el, doc, roles["body"])
-        if prev_quote is not None and _is_attribution(el, attr_max):
+        if prev_quote is not None and (
+            _is_attribution(el, attr_max) or _attr_after_quote(prev_quote, el, attr_max)
+        ):
             # the coloured name under a quote belongs to the quote — italic or
             # not (some quotes in a manuscript are plain): no gap above it,
             # and quote and name stay on one page (2026-11-30)
@@ -1822,17 +1844,37 @@ def format_book(
         ind = pr.find(qn("w:ind")) if pr is not None else None
         return ind is not None and bool(ind.get(qn("w:left")) or ind.get(qn("w:firstLine")))
 
+    multiline_chars = int(layout["list"].get("multiline_chars", 100))
+
+    def _sentence_like(p: Any) -> bool:
+        t = norm(_para_text(p))
+        return len(t) > multiline_chars and t.rstrip('\u201c\u201d"\u00bb\u00ab').endswith(TERMINAL)
+
     listish: list[bool] = []
     for n, p in enumerate(body_ps0):
+        # a stray small indent on a normal paragraph (a manuscript artefact)
+        # does not make it a follow-up line: a long sentence that closes with
+        # a full stop is its own paragraph and ends the list (2026-12-02)
         listish.append(
-            _style_name(p, doc) == "List Paragraph" or (n > 0 and listish[n - 1] and _indented(p))
+            _style_name(p, doc) == "List Paragraph"
+            or (n > 0 and listish[n - 1] and _indented(p) and not _sentence_like(p))
         )
 
     def _multiline(n: int) -> bool:
         p0 = body_ps0[n]
         has_break = any(b.get(qn("w:type")) in (None, "textWrapping") for b in p0.iter(qn("w:br")))
-        follows = n + 1 < len(body_ps0) and listish[n + 1] and _indented(body_ps0[n + 1])
-        return has_break or follows
+        # a follow-up line is indented and has no bullet of its own — a real
+        # list item is never one (the manuscript may carry a stray indent)
+        nxt = body_ps0[n + 1] if n + 1 < len(body_ps0) else None
+        follows = (
+            nxt is not None
+            and listish[n + 1]
+            and _indented(nxt)
+            and _style_name(nxt, doc) != "List Paragraph"
+        )
+        # an item whose text runs over one printed line reads as a paragraph
+        long_item = len(norm(_para_text(p0))) > multiline_chars
+        return has_break or follows or long_item
 
     n = 0
     while n < len(body_ps0):
@@ -1958,6 +2000,53 @@ def format_book(
     if ebook:
         _ebook_paragraphs(doc, result.changes, attr_max)
     _fit_images(doc, layout, mode)
+
+    # page-flow rules, after every split and style is final (2026-12-02,
+    # Marijke): a caption never starts a new page away from its image or
+    # table; a table without a caption still gets air before the next text;
+    # and a one-line paragraph is never the last thing on a page while the
+    # text simply continues under it (before a heading it may close the page)
+    flow_children = list(doc.element.body.iterchildren())
+    keep_chars = int(layout["body"].get("keepnext_chars", 80))
+    body_role = roles["body"]
+    for n, cp in enumerate(flow_children):
+        if cp.tag == qn("w:tbl"):
+            nxt_t = flow_children[n + 1] if n + 1 < len(flow_children) else None
+            if (
+                nxt_t is not None
+                and nxt_t.tag == qn("w:p")
+                and _style_name(nxt_t, doc) != "Caption"
+                and not _is_empty(nxt_t)
+            ):
+                Paragraph(nxt_t, doc._body).paragraph_format.space_before = Pt(
+                    layout["caption"].get("after_table_pt", 6)
+                )
+            continue
+        if cp.tag != qn("w:p"):
+            continue
+        if _style_name(cp, doc) == "Caption" and n:
+            above = flow_children[n - 1]
+            if above.tag == qn("w:p"):
+                Paragraph(above, doc._body).paragraph_format.keep_with_next = True
+            elif above.tag == qn("w:tbl"):
+                rows_above = above.findall(qn("w:tr"))
+                if rows_above:
+                    for rp2 in rows_above[-1].iter(qn("w:p")):
+                        Paragraph(rp2, doc._body).paragraph_format.keep_with_next = True
+            continue
+        if _style_name(cp, doc) == body_role and n + 1 < len(flow_children):
+            t2 = norm(_para_text(cp))
+            if not t2 or len(t2) > keep_chars:
+                continue
+            nxt2 = flow_children[n + 1]
+            if nxt2.tag != qn("w:p"):
+                continue  # a table is its own block
+            ns2 = _style_name(nxt2, doc)
+            if ns2.startswith("Heading") or ns2 in breakers or ns2 == "Caption":
+                continue
+            if nxt2.find(f"{qn('w:pPr')}/{qn('w:pageBreakBefore')}") is not None:
+                continue
+            Paragraph(cp, doc._body).paragraph_format.keep_with_next = True
 
     # table of contents (Q6–Q8): replaces the typed one, after its title;
     # page numbers also in the e-book since 2026-11-30 (Word fills them on opening)

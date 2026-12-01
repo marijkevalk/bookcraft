@@ -251,10 +251,37 @@ def test_done_page_shows_buttons_and_summary(client: TestClient, cfg: Config) ->
             }
         )
     )
+    (r3 / "overview.json").write_text(
+        json.dumps(
+            {
+                "ready": True,
+                "pages": 120,
+                "content_changes": [["0.21", "Trailing colon removed from a heading", 2]],
+                "recommendations": [
+                    {
+                        "what": "13 images below 300 dpi",
+                        "advice": "Deliver sharper originals before any print edition.",
+                        "items": ["image 3: Abbildung 2.1 (160 dpi)"],
+                    }
+                ],
+                "tests": [
+                    {
+                        "name": "The text is untouched",
+                        "sentence": "word for word",
+                        "passed": 20,
+                        "total": 20,
+                        "failed": [],
+                    }
+                ],
+            }
+        )
+    )
     _login(client)
     page = client.get("/susanne/pe-buch/done").text
     assert "is formatted" in page and "Download e-book" in page and "Download report" in page
-    assert "Summary of the checks" in page and "7.1 One caption each" in page
+    assert "Content changes" in page and "Trailing colon removed" in page
+    assert "Recommendations" in page and "sharper originals" in page
+    assert "Tests" in page and "The text is untouched" in page and "20 of 20" in page
 
 
 def test_book_page_shows_tool_picks_as_corrections(client: TestClient, cfg: Config) -> None:

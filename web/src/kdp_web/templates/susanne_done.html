@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ b.name }} — formatted — KDP susanne{% endblock %}
 {% block main %}
-<div style="max-width:600px;margin:24px auto 0">
+<div style="max-width:620px;margin:24px auto 0">
 {% if b.formatted %}
 <div class="card next">
   <h2 style="margin-top:0">{{ b.name }} is formatted <span class="tag ok">done</span></h2>
@@ -13,7 +13,51 @@
   this round{% if summary.date %} ({{ summary.date }}){% endif %}.</p>
 </div>
 
-{% if summary %}
+{% if overview %}
+<div class="card">
+  <h2 style="margin-top:0">Content changes</h2>
+  {% if overview.content_changes %}
+  <p class="muted">The only text edits the tool ever makes — everything else is the
+  original, word for word.</p>
+  <table>
+  {% for c in overview.content_changes %}
+    <tr><td style="width:40px" class="muted">{{ c[0] }}</td><td>{{ c[1] }}</td>
+    <td style="width:50px;text-align:right"><b>{{ c[2] }}</b></td></tr>
+  {% endfor %}
+  </table>
+  {% else %}<p class="muted" style="margin-bottom:0">None — the text is untouched.</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0">Recommendations</h2>
+  {% if overview.recommendations %}
+  <p class="muted">For the manuscript — the e-book is delivered as it is; these make it better.</p>
+  {% for r in overview.recommendations %}
+  <p style="margin-bottom:2px"><b>{{ r.what }}</b><br>{{ r.advice }}</p>
+  {% if r["items"] %}<ul style="margin-top:4px">{% for i in r["items"] %}<li class="muted" style="font-size:.88rem">{{ i }}</li>{% endfor %}</ul>{% endif %}
+  {% endfor %}
+  {% else %}<p class="muted" style="margin-bottom:0">Nothing — the manuscript needs no
+  changes for this e-book.</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0">Tests</h2>
+  <p class="muted">The tool's own guarantees, grouped by what they protect. Every single
+  check is in the report.</p>
+  <table>
+  {% for g in overview.tests %}
+    <tr>
+      <td><b>{{ g.name }}</b><br><span class="muted" style="font-size:.85rem">{{ g.sentence }}</span>
+      {% for f in g.failed %}<br><span class="tag warn">✗ {{ f.id }} {{ f.title }}</span>
+      <span class="muted" style="font-size:.85rem">{{ f.detail }}</span>{% endfor %}</td>
+      <td style="width:90px;text-align:right">
+        <span class="tag {{ 'ok' if not g.failed else 'warn' }}">{{ g.passed }} of {{ g.total }}</span>
+      </td>
+    </tr>
+  {% endfor %}
+  </table>
+</div>
+{% elif summary %}
 <div class="card">
   <h2 style="margin-top:0">Summary of the checks</h2>
   <div class="chips">

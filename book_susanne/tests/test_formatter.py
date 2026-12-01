@@ -241,7 +241,7 @@ def test_preview_command(manuscript: Path, tmp_path: Path) -> None:
     html = (out / "report.html").read_text()
     assert "Ready to send" in html and "Structure_Preview.docx" in html
     # the report leads with the overview, then the findings, then the checks
-    order = ["What the checker found", "Outcome per file", "The findings in detail", "Checks —"]
+    order = ["Overview", "Recommendations", "Tests", "The findings in detail", "Checks —"]
     positions = [html.index(s) for s in order]
     assert positions == sorted(positions)
 
@@ -269,31 +269,32 @@ def test_format_command(manuscript: Path, tmp_path: Path) -> None:
     assert res.exit_code == 0, res.output
     out = book / "rounds" / "round-002"
     names = {p.name for p in out.iterdir()}
+    # e-book only (2026-12-02): print editions come later via preview/print-pdf
     assert {
-        "Paperback_Formatted.docx",
-        "Hardcover_Formatted.docx",
         "Ebook_Formatted.docx",
         "settings.yml",
         "layout.yml",
         "TOOL_VERSION.txt",
         "round.json",
+        "overview.json",
     } <= names
+    assert "Paperback_Formatted.docx" not in names
     assert "NOT_READY.txt" not in names
     info = json.loads((out / "round.json").read_text())
     assert info["delivery"] == 2 and info["gate"]
     checks = json.loads((out / "checks.json").read_text())
-    assert set(checks) == {"Paperback", "Hardcover", "E-book"}
+    assert set(checks) == {"E-book"}
     for name, rs in checks.items():
         assert all(c["status"] == "passed" for c in rs if c["gate"]), name
     by_id = {c["id"]: c for c in checks["E-book"]}
     for cid in ("13.1", "13.2", "13.3", "13.4", "13.8", "13.9", "4.6", "5.1", "8.3"):
         assert by_id[cid]["status"] == "passed", (cid, by_id[cid]["detail"])
-    assert {c["id"]: c for c in checks["Hardcover"]}["11.13"]["status"] == "passed"
-    # the chosen body text is in the print files; the tag says which file it is
-    paper = Document(str(out / "Paperback_Formatted.docx"))
-    assert paper.styles["Normal"].font.size.pt == 10.5
-    assert paper.core_properties.identifier.endswith("|round-002|paperback")
+    overview = json.loads((out / "overview.json").read_text())
+    assert overview["ready"] and len(overview["tests"]) == 5
+    assert all(not g["failed"] for g in overview["tests"])
     ebook = Document(str(out / "Ebook_Formatted.docx"))
+    assert ebook.styles["Normal"].font.size.pt == 10.5
+    assert ebook.core_properties.identifier.endswith("|round-002|ebook")
     xml = ebook.element.body.xml
     assert "w:footerReference" not in xml and "mirrorMargins" not in ebook.settings.element.xml
     # breaks survive only inside list items (the text stays under its bullet)
@@ -326,7 +327,7 @@ def test_all_profiles_load() -> None:
     for name in ("default_profile", "susanne_pe_profile", "sk_romans_profile", "default"):
         layout = load_profile(name)
         assert layout["font"] == "Source Sans Pro"
-        assert layout["quote"]["attribution_max_chars"] == 120
+        assert layout["quote"]["attribution_max_chars"] == 160
         assert layout["front"]["imprint_size_pt"] == 9
 
 
@@ -344,6 +345,41 @@ def test_formatting_twice_is_idempotent(manuscript: Path, tmp_path: Path) -> Non
         formatter.format_book(out1, out2, st2, layout, mode)
         r = checks_more.check_reproducible(out1, out2)
         assert r.status == checker.PASSED, (mode, r.detail)
+
+
+def test_list_spacing_rules(manuscript: Path, tmp_path: Path) -> None:
+    from docx.shared import Cm as DocxCm
+
+    doc = Document(str(manuscript))
+    # a simple list whose last item carries a stray hanging indent (as the
+    # real manuscript does) stays a simple list at line distance
+    for t in ("Kurz eins", "Kurz zwei", "Kurz drei"):
+        q = doc.add_paragraph(t, style="List Bullet")
+    q.paragraph_format.left_indent = DocxCm(1.25)
+    doc.add_paragraph("Ein Absatz dazwischen.")
+    # a list of long items (each wraps over lines) reads as loose paragraphs
+    for t in ("Lang eins: " + "viel Text " * 15, "Lang zwei: " + "viel Text " * 15):
+        doc.add_paragraph(t, style="List Bullet")
+    doc.add_paragraph("Und noch ein Absatz.")
+    src = tmp_path / "lists.docx"
+    doc.save(src)
+    layout = load_profile()
+    st = structure.detect(docxread.read(src), layout["labels"]["de"], ANSWERS)
+    out = tmp_path / "lists-out.docx"
+    formatter.format_book(src, out, st, layout, "print")
+    d2 = Document(str(out))
+    after = {
+        p.text[:9]: (
+            p.paragraph_format.space_after.pt
+            if p.paragraph_format.space_after is not None
+            else None
+        )
+        for p in d2.paragraphs
+        if p.text.startswith(("Kurz", "Lang"))
+    }
+    assert after["Kurz eins"] == 0 and after["Kurz zwei"] == 0  # simple: line distance
+    body_after = layout["body"]["after_pt"]
+    assert after["Lang eins"] == body_after  # long items: paragraph distance
 
 
 def test_element_inventory(manuscript: Path, tmp_path: Path) -> None:

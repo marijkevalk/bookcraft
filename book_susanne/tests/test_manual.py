@@ -45,9 +45,9 @@ def _edit(delivered: Path, out: Path) -> Path:
 
 def test_changes_found_and_carried(manuscript: Path, tmp_path: Path) -> None:
     book = _delivered(manuscript, tmp_path)
-    delivered = book / "rounds" / "round-002" / "Paperback_Formatted.docx"
-    assert manual.read_tag(delivered) == ("book", "round-002", "paperback")
-    edited = _edit(delivered, tmp_path / "Paperback_Formatted_edited.docx")
+    delivered = book / "rounds" / "round-002" / "Ebook_Formatted.docx"
+    assert manual.read_tag(delivered) == ("book", "round-002", "ebook")
+    edited = _edit(delivered, tmp_path / "Ebook_Formatted_edited.docx")
     run = CliRunner()
     res = run.invoke(cli, ["upload", "--book", str(book), str(edited)])
     assert res.exit_code == 0, res.output
@@ -63,10 +63,10 @@ def test_changes_found_and_carried(manuscript: Path, tmp_path: Path) -> None:
     res = run.invoke(cli, ["format", "--book", str(book), "--no-pdf"])
     assert res.exit_code == 0, res.output
     rnd = book / "rounds" / "round-003"
-    for name in ("Paperback_Formatted.docx", "Hardcover_Formatted.docx", "Ebook_Formatted.docx"):
+    for name in ("Ebook_Formatted.docx",):
         assert any(p.text == "Für alle Testerinnen." for p in Document(str(rnd / name)).paragraphs)
     checks = json.loads((rnd / "checks.json").read_text())
-    by_id = {c["id"]: c for c in checks["Paperback"]}
+    by_id = {c["id"]: c for c in checks["E-book"]}
     for cid in ("16.1", "16.2", "16.3", "16.4"):
         assert by_id[cid]["status"] == "passed", (cid, by_id[cid])
     assert by_id["16.5"]["status"] == "failed"  # two changes wait for a decision
@@ -96,7 +96,7 @@ def test_layout_changes_become_answers_and_settings(manuscript: Path, tmp_path: 
     import yaml
 
     book = _delivered(manuscript, tmp_path)
-    delivered = book / "rounds" / "round-002" / "Paperback_Formatted.docx"
+    delivered = book / "rounds" / "round-002" / "Ebook_Formatted.docx"
     doc = Document(str(delivered))
     ps = doc.paragraphs
     italic = next(p for p in ps if p.text.startswith("Ein Satz mit kursivem"))
@@ -130,7 +130,7 @@ def test_layout_changes_become_answers_and_settings(manuscript: Path, tmp_path: 
     res = run.invoke(cli, ["format", "--book", str(book), "--no-pdf"])
     assert res.exit_code == 0, res.output
     rnd = book / "rounds" / "round-003"
-    out = Document(str(rnd / "Paperback_Formatted.docx"))
+    out = Document(str(rnd / "Ebook_Formatted.docx"))
     arrow_out = next(p for p in out.paragraphs if p.text.startswith("Pfeil"))
     assert all(r.font.size == Pt(14) for r in arrow_out.runs if r.text.strip())
     heading = next(
@@ -140,14 +140,15 @@ def test_layout_changes_become_answers_and_settings(manuscript: Path, tmp_path: 
     )
     assert heading.style.name == "Heading 2"
     assert out.styles["Caption"].font.size == Pt(10)
-    checks = {c["id"]: c for c in json.loads((rnd / "checks.json").read_text())["Paperback"]}
-    assert checks["11.7"]["status"] == "passed"  # the kept size is not leftover formatting
+    checks = {c["id"]: c for c in json.loads((rnd / "checks.json").read_text())["E-book"]}
+    # 11.7 is a print check; in the e-book-only delivery it is skipped
+    assert checks["11.7"]["status"] == "not run"
     assert checks["16.5"]["status"] == "passed", checks["16.5"]
 
 
 def test_a_dropped_layout_change_is_not_open(manuscript: Path, tmp_path: Path) -> None:
     book = _delivered(manuscript, tmp_path)
-    delivered = book / "rounds" / "round-002" / "Paperback_Formatted.docx"
+    delivered = book / "rounds" / "round-002" / "Ebook_Formatted.docx"
     doc = Document(str(delivered))
     arrow = next(p for p in doc.paragraphs if p.text.startswith("Pfeil"))
     arrow.alignment = 1  # centred by hand
@@ -159,4 +160,4 @@ def test_a_dropped_layout_change_is_not_open(manuscript: Path, tmp_path: Path) -
     res = run.invoke(cli, ["format", "--book", str(book), "--no-pdf"])
     assert res.exit_code == 0, res.output
     checks = json.loads((book / "rounds" / "round-003" / "checks.json").read_text())
-    assert {c["id"]: c for c in checks["Paperback"]}["16.5"]["status"] == "passed"
+    assert {c["id"]: c for c in checks["E-book"]}["16.5"]["status"] == "passed"

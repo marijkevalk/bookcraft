@@ -11,6 +11,7 @@ page:
 font: Source Sans Pro
 
 body:
+  keepnext_chars: 80   # a line this short never ends a page mid-text
   size_pt: 10.5
   line_pt: 14.0
   align: justify
@@ -26,7 +27,7 @@ caption: {size_pt: 9, label_bold: true, source_size_pt: 8, position: below, sour
 table: {size_pt: 9, grid: all, header_bold: true, numbers: right_tabular, numeric_column_share: 0.6}
 # items sit at line distance, like lines in a paragraph; after the list the
 # normal paragraph distance returns (2026-11-30, Marijke)
-list: {bullet: "•", indent_cm: 0.5, between_pt: 0, after_pt: 8}
+list: {bullet: "•", indent_cm: 0.5, between_pt: 0, after_pt: 8, multiline_chars: 100}
 footnote: {size_pt: 8.5}
 sources: {size_pt: 9, hanging_indent: true}
 page_numbers: {position: bottom_outside, style: arabic, count_from: title_page, show_from: chapter_1}
@@ -78,7 +79,7 @@ font_metrics:
 # --- element values that used to live in the code (2026-11-30) ---
 front: {title_size_pt: 16, title_offset_page: 0.25, imprint_size_pt: 9}
 toc: {number_gap_cm: 0.75}
-quote: {attribution_max_chars: 120}
+quote: {attribution_max_chars: 160}
 
 # recognition hints a book can override (book-susanne set detection.…)
 detection: {numbered_headings_only: false}

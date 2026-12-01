@@ -626,6 +626,145 @@ back; a bad break can be fixed with a no-break hyphen in the manuscript.</p>
 """
 
 
+# Tests on the overview page group by the promise they guard (2026-12-02,
+# Marijke). A finding appears in exactly one place, decided by who acts on it:
+# manuscript-side findings become recommendations; Tests holds only the tool's
+# own guarantees, so red there really means "do not deliver".
+TEST_GROUPS: list[tuple[str, set[str], str]] = [
+    (
+        "The text is untouched",
+        {"1", "2", "9", "10"},
+        "word for word, character for character — nothing lost, added or restyled",
+    ),
+    (
+        "The structure is right",
+        {"3", "4", "7"},
+        "headings, contents lists and captions match the manuscript",
+    ),
+    (
+        "The layout is consistent",
+        {"5", "8", "11", "13", "15"},
+        "the same rules everywhere: lists, tables, spacing, quotes, e-book hygiene",
+    ),
+    ("The images", {"6"}, "every image placed, undistorted and complete"),
+    (
+        "The result is stable",
+        {"12", "14", "16"},
+        "the delivery is complete and a re-run gives exactly the same book",
+    ),
+]
+
+# findings the manuscript's author acts on, with the advice wording
+MANUSCRIPT_CHECKS = {
+    "6.6": "Deliver sharper originals — these images sit below 300 dpi at print size.",
+    "7.1": "Add a caption in the manuscript — an image without one gets no number.",
+    "13.6": "A heading level is skipped; consider straightening the heading levels.",
+    "10.2": "A link in the manuscript does not respond; check or remove it.",
+}
+
+
+def tests_overview(results: list[Any]) -> list[dict[str, Any]]:
+    """The Tests block: per promise group, how many of the tool's own checks
+    ran and passed, with anything failed spelled out."""
+    out = []
+    for name, sections, sentence in TEST_GROUPS:
+        ran = [
+            r
+            for r in results
+            if r.id.split(".")[0] in sections
+            and r.status != "not run"
+            and r.id not in MANUSCRIPT_CHECKS
+        ]
+        failed = [r for r in ran if r.status == "failed"]
+        out.append(
+            {
+                "name": name,
+                "sentence": sentence,
+                "passed": len(ran) - len(failed),
+                "total": len(ran),
+                "failed": [{"id": r.id, "title": r.title, "detail": r.detail} for r in failed],
+            }
+        )
+    return out
+
+
+def recommendations(a: dict[str, Any], results: list[Any]) -> list[dict[str, Any]]:
+    """Manuscript-side findings as advice: failed manuscript checks, plus the
+    analysis's low-resolution images when the print check did not run."""
+    out = []
+    seen_dpi = False
+    for r in results:
+        if r.status == "failed" and r.id in MANUSCRIPT_CHECKS:
+            seen_dpi = seen_dpi or r.id == "6.6"
+            out.append(
+                {
+                    "what": f"{r.id} {r.title}",
+                    "advice": MANUSCRIPT_CHECKS[r.id],
+                    "items": list(r.items)[:6] or ([r.detail] if r.detail else []),
+                }
+            )
+    if not seen_dpi:
+        low = [i for i in a.get("images", []) if i.get("status") == "low"]
+        if low:
+            out.append(
+                {
+                    "what": f"{len(low)} images below {a.get('min_image_dpi', 300)} dpi at print size",
+                    "advice": "Fine on most e-readers; deliver sharper originals before any print edition.",
+                    "items": [
+                        f"image {i['n']}: {i['caption'] or 'no caption'} ({i['dpi']} dpi)"
+                        for i in low[:6]
+                    ],
+                }
+            )
+    return out
+
+
+def _recommendations_box(recs: list[dict[str, Any]]) -> str:
+    if not recs:
+        return (
+            "<div class='box ok'><h2>Recommendations</h2>"
+            "<p>Nothing — the manuscript needs no changes for this e-book.</p></div>"
+        )
+    parts = []
+    for rec in recs:
+        lis = "".join(f"<li class='small'>{_e(i)}</li>" for i in rec["items"])
+        parts.append(
+            f"<h3>{_e(rec['what'])}</h3><p>{_e(rec['advice'])}</p>"
+            + (f"<ul>{lis}</ul>" if lis else "")
+        )
+    return (
+        "<div class='box decide'><h2>Recommendations</h2>"
+        "<p>For the manuscript — the e-book is delivered as it is; these make it better.</p>"
+        + "".join(parts)
+        + "</div>"
+    )
+
+
+def _tests_box(groups: list[dict[str, Any]]) -> str:
+    rows = ""
+    for g in groups:
+        ok = not g["failed"]
+        tag = (
+            f"<span class='tag okk'>{g['passed']} of {g['total']}</span>"
+            if ok
+            else f"<span class='tag low'>{g['passed']} of {g['total']}</span>"
+        )
+        extra = "".join(
+            f"<br><span class='small'>✗ {_e(f['id'])} {_e(f['title'])}: {_e(f['detail'])}</span>"
+            for f in g["failed"]
+        )
+        rows += (
+            f"<tr><td><b>{_e(g['name'])}</b><br><span class='small muted'>"
+            f"{_e(g['sentence'])}</span>{extra}</td><td>{tag}</td></tr>"
+        )
+    return (
+        "<div class='box'><h2>Tests</h2>"
+        "<p>The tool's own guarantees, grouped by what they protect. Every single check "
+        "is in the appendix; a red group means: do not deliver.</p>"
+        f"<table>{rows}</table></div>"
+    )
+
+
 def render_delivery_html(
     a: dict[str, Any],
     sets: list[tuple[str, list[Any]]],
@@ -640,10 +779,6 @@ def render_delivery_html(
 ) -> str:
     results = [r for _, rs in sets for r in rs]
     gate = [r for r in results if r.gate and r.status != "passed"]
-    failed = [r for r in results if r.status == "failed"]
-    n_pass = sum(1 for r in results if r.status == "passed")
-    n_fail = len(failed)
-    n_nr = sum(1 for r in results if r.status == "not run")
     ready = not gate
     gate_box = (
         "<div class='box ok'><h3>Ready to send</h3><p>Every content check passed: the text, "
@@ -659,34 +794,21 @@ def render_delivery_html(
         )
         + "</ul></div>"
     )
-    decisions = _decisions(a)
-    found = (
-        "<ul>"
-        + "".join(f"<li>{d}</li>" for d in decisions)
-        + "</ul><p class='small muted'>Every finding in detail: next page.</p>"
-        if decisions
-        else "<p>Nothing — the structure is clear.</p>"
-    )
-    stats = [
-        (pages if pages is not None else "—", "pages (print)"),
-        (n_pass, "checks passed"),
-        (n_fail, "checks failed"),
-        (n_nr, "checks not run"),
-    ]
-    grid = "".join(f'<div class="stat"><b>{_e(v)}</b><span>{_e(k)}</span></div>' for v, k in stats)
+    recs = recommendations(a, results)
+    groups = tests_overview(results)
     file_rows = "".join(f"<li><b>{_e(n)}</b> — {_e(d)}</li>" for n, d in files)
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<title>{_e(what)} — {_e(title_line)}</title><style>{CSS}</style></head><body>
-<h1>{_e(what)}</h1>
-<p class="sub">{_e(title_line)} · {_e(round_name)} · {_e(a["tool"]["date"][:10])}</p>
+<title>{_e(what)} — {_e(title_line)}</title><style>{CSS}
+h1.big {{ font-size: 2.6em; margin-bottom: 0.1em; }}</style></head><body>
+<h1 class="big">Overview</h1>
+<p class="sub">{_e(what)} · {_e(title_line)} · {_e(round_name)} · {_e(a["tool"]["date"][:10])}</p>
 {gate_box}
 {_content_changes(a)}
-<div class="box decide"><h3>What the checker found</h3>{found}</div>
-<div class="grid">{grid}</div>
-{_outcome_table(sets)}
+{_recommendations_box(recs)}
+{_tests_box(groups)}
 <div class="box"><h3>Files that go out</h3><ul>{file_rows}</ul>
-<p class="small muted">All book files are editable Word documents (DOCX). Page counts come from
-LibreOffice; Word may differ by a page or two.</p></div>
+<p class="small muted">The book file is an editable Word document (DOCX). Page counts come from
+LibreOffice; a reader's layout depends on the device.</p></div>
 {_findings_detail(a, sets, notes)}
 {_changes_section(changes or [])}{"".join(_checks_section(n, rs, k == 0) for k, (n, rs) in enumerate(sets))}{_headings(a)}{_toc(a)}{_images(a)}{_tables(a)}{_prepare(a)}{_inconsistencies(a)}{_hyphens_section(hyphens)}{_rest(a)}
 </body></html>"""
