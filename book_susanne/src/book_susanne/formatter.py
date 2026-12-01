@@ -1847,7 +1847,9 @@ def format_book(
         # distance inside an item; a simple list stays at line distance
         multi = any(_multiline(k) for k in range(n, end + 1))
         between = layout["body"]["after_pt"] if multi else 0
-        if n and not listish[n - 1]:
+        if n and not listish[n - 1] and not multi:
+            # a simple list sits at line distance under its intro line; a
+            # multi-line list keeps the normal paragraph distance there too
             Paragraph(body_ps0[n - 1], doc._body).paragraph_format.space_after = Pt(0)
         for k in range(n, end + 1):
             fmt0 = Paragraph(body_ps0[k], doc._body).paragraph_format

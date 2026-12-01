@@ -388,3 +388,6 @@ def test_multiline_list_items_get_paragraph_distance(manuscript: Path, tmp_path:
     # a simple list sits at line distance; multi-line items at paragraph distance
     assert alpha.paragraph_format.space_after.pt == 0
     assert gamma.paragraph_format.space_after.pt == 8
+    # and the intro above a multi-line list keeps the paragraph distance too
+    between = next(p for p in ps if p.text.startswith("Ein Absatz zwischen"))
+    assert between.paragraph_format.space_after is None
