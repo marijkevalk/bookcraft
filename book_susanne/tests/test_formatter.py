@@ -359,3 +359,32 @@ def test_element_inventory(manuscript: Path, tmp_path: Path) -> None:
     html = inventory.render_html(items, layout, "Testbuch", "round 001")
     assert html.index("Counts and settings") < html.index("The whole book, element by element")
     assert "chapter title" in html and "Settings applied" in html
+
+
+def test_multiline_list_items_get_paragraph_distance(manuscript: Path, tmp_path: Path) -> None:
+    doc = Document(str(manuscript))
+    els = []
+    for t in ("Alpha einfach", "Beta einfach"):
+        q = doc.add_paragraph(t, style="List Bullet")
+        els.append(q._p)
+    els.append(doc.add_paragraph("Ein Absatz zwischen den beiden Listen.")._p)
+    for t in ("Gamma Titel", "Delta Titel"):
+        q = doc.add_paragraph(t, style="List Bullet")
+        q.add_run().add_break()
+        q.add_run("mit einer zweiten Zeile darunter.")
+        els.append(q._p)
+    anchor = next(q for q in doc.paragraphs if q.text == "Wichtig ist dies")
+    for e in reversed(els):
+        anchor._p.addnext(e)
+    src = tmp_path / "m.docx"
+    doc.save(str(src))
+    layout = load_profile()
+    st = structure.detect(docxread.read(src), layout["labels"]["de"], ANSWERS)
+    out = tmp_path / "out.docx"
+    formatter.format_book(src, out, st, layout, "print")
+    ps = Document(str(out)).paragraphs
+    alpha = next(p for p in ps if p.text == "Alpha einfach")
+    gamma = next(p for p in ps if p.text.startswith("Gamma Titel"))
+    # a simple list sits at line distance; multi-line items at paragraph distance
+    assert alpha.paragraph_format.space_after.pt == 0
+    assert gamma.paragraph_format.space_after.pt == 8

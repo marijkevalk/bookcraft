@@ -1827,16 +1827,39 @@ def format_book(
         listish.append(
             _style_name(p, doc) == "List Paragraph" or (n > 0 and listish[n - 1] and _indented(p))
         )
-    for n, p in enumerate(body_ps0):
+
+    def _multiline(n: int) -> bool:
+        p0 = body_ps0[n]
+        has_break = any(b.get(qn("w:type")) in (None, "textWrapping") for b in p0.iter(qn("w:br")))
+        follows = n + 1 < len(body_ps0) and listish[n + 1] and _indented(body_ps0[n + 1])
+        return has_break or follows
+
+    n = 0
+    while n < len(body_ps0):
         if not listish[n]:
+            n += 1
             continue
+        end = n
+        while end + 1 < len(body_ps0) and listish[end + 1]:
+            end += 1
+        # a list whose items span several lines reads as loose paragraphs
+        # (2026-12-01, Marijke): paragraph distance between items, line
+        # distance inside an item; a simple list stays at line distance
+        multi = any(_multiline(k) for k in range(n, end + 1))
+        between = layout["body"]["after_pt"] if multi else 0
         if n and not listish[n - 1]:
             Paragraph(body_ps0[n - 1], doc._body).paragraph_format.space_after = Pt(0)
-        fmt0 = Paragraph(p, doc._body).paragraph_format
-        if n + 1 < len(body_ps0) and listish[n + 1]:
-            fmt0.space_after = Pt(0)
-        else:
-            fmt0.space_after = Pt(layout["list"]["after_pt"])
+        for k in range(n, end + 1):
+            fmt0 = Paragraph(body_ps0[k], doc._body).paragraph_format
+            if k == end:
+                fmt0.space_after = Pt(layout["list"]["after_pt"])
+            elif (
+                _indented(body_ps0[k + 1]) and _style_name(body_ps0[k + 1], doc) != "List Paragraph"
+            ):
+                fmt0.space_after = Pt(0)  # its own follow-up line: line distance
+            else:
+                fmt0.space_after = Pt(between)
+        n = end + 1
 
     # the fictional letters (an italic block with its own blank lines) keep
     # exactly the manuscript's blank-line rhythm — no style spacing on top —
