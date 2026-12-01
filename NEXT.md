@@ -5,12 +5,16 @@ Read this first when picking the work back up.
 ## State
 
 - Live release `88945f6`; deploy routine healthy (`/var/log/bookcraft-deploy.log`).
-- **The web flow is the three-step UI** (kdp-formatter.marijkevalk.nl/susanne):
-  ① Upload (profile choice, optional "start with the corrections of …") →
-  ② Check (review page: counts as chips, the tool's picks as dropdowns that save
-  without formatting, element inventory + report links, newer-version upload,
-  profile switch) → ③ Book (one button). A stepper shows the active step on
-  every page; each book card carries a step chip and one primary action.
+- **The web flow is a wizard** (kdp-formatter.marijkevalk.nl, root goes straight
+  there): screen 1 only the upload (name/profile/corrections-source prefilled
+  from the last run, suggested name always free); job pages say "Analyzing /
+  Formatting the manuscript" and click through automatically; screen 2 is one
+  table — per element type the count and "x | x | x" (sure/almost/unsure) with
+  a View button opening the full inventory filtered to that type, unsure lines
+  carry their dropdown inline, plus the numbered-headings switch and the
+  unnumbered→text bulk button; Format bottom-right; screen 3 is two buttons
+  (Download e-book / Download report) plus a checks summary. Books overview on
+  /susanne/books. Deploy ticks every minute now (RT-043).
 - **Element inventory** (`Element_Inventory.html/pdf`) is written by every
   analysis, before formatting: counts per element with recognition + settings,
   then the whole book as a flat element sequence with certainty colours
