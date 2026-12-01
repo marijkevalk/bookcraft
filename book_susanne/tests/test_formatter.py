@@ -328,3 +328,34 @@ def test_all_profiles_load() -> None:
         assert layout["font"] == "Source Sans Pro"
         assert layout["quote"]["attribution_max_chars"] == 120
         assert layout["front"]["imprint_size_pt"] == 9
+
+
+def test_formatting_twice_is_idempotent(manuscript: Path, tmp_path: Path) -> None:
+    """Feeding the formatted book back into the formatter changes nothing
+    (asked 2026-11-30): generated artefacts are disposable and every rule
+    re-applies to its own output."""
+    layout = load_profile()
+    for mode in ("print", "ebook"):
+        st1 = structure.detect(docxread.read(manuscript), layout["labels"]["de"], ANSWERS)
+        out1 = tmp_path / f"{mode}1.docx"
+        formatter.format_book(manuscript, out1, st1, layout, mode)
+        st2 = structure.detect(docxread.read(out1), layout["labels"]["de"], ANSWERS)
+        out2 = tmp_path / f"{mode}2.docx"
+        formatter.format_book(out1, out2, st2, layout, mode)
+        r = checks_more.check_reproducible(out1, out2)
+        assert r.status == checker.PASSED, (mode, r.detail)
+
+
+def test_element_inventory(manuscript: Path, tmp_path: Path) -> None:
+    from book_susanne import inventory
+
+    layout = load_profile()
+    st = structure.detect(docxread.read(manuscript), layout["labels"]["de"], ANSWERS)
+    items = inventory.classify(manuscript, st, layout)
+    elements = [i["element"] for i in items]
+    for want in ("title-page line", "chapter title", "subchapter title", "caption", "table"):
+        assert want in elements, want
+    # counts first, then the whole book in order
+    html = inventory.render_html(items, layout, "Testbuch", "round 001")
+    assert html.index("Counts and settings") < html.index("The whole book, element by element")
+    assert "chapter title" in html and "Settings applied" in html

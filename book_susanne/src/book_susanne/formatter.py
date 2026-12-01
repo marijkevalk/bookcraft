@@ -165,7 +165,7 @@ def _table_style(doc: Any, font: str, size: float) -> str:
     except KeyError:
         st = doc.styles.add_style(name, WD_STYLE_TYPE.TABLE)
     el = st.element
-    for tag in ("w:pPr", "w:rPr", "w:tblPr", "w:tblStylePr"):
+    for tag in ("w:pPr", "w:rPr", "w:tblPr", "w:tcPr", "w:tblStylePr"):
         for old in el.findall(qn(tag)):
             el.remove(old)
     tblpr = OxmlElement("w:tblPr")
@@ -882,11 +882,19 @@ def _number_to_tab(p: Any) -> bool:
     number and the gap sit in one plain run."""
     for r in _text_runs(p):
         t = r.find(qn("w:t"))
+        text = (t.text or "") if t is not None else ""
+        if t is not None and not text.strip():
+            continue
+        # converted on an earlier run: the run is the bare number with the
+        # tab already in it — nothing to change, the formatting re-applies
+        if (
+            t is not None
+            and re.fullmatch(r"\d+(?:\.\d+)*\.?", text.strip())
+            and any(c.tag == qn("w:tab") for c in r)
+        ):
+            return True
         if t is None or not ooxml.plain_text_run(r):
             return False
-        text = t.text or ""
-        if not text.strip():
-            continue
         m = _NUMBERED.match(text)
         if not m:
             return False
@@ -929,6 +937,8 @@ def _caption(
 ) -> bool:
     """Bold label, regular text (Q10); the typed number becomes a SEQ field that
     shows the same number — only if it does (7.5). Source after a line break: 8 pt."""
+    if any((i.text or "").strip().startswith("SEQ") for i in p.iter(qn("w:instrText"))):
+        return True  # numbered on an earlier run: the field stays as it is
     runs = _text_runs(p)
     text = "".join("".join(t.text or "" for t in r.findall(qn("w:t"))) for r in runs)
     lead = len(text) - len(text.lstrip())
@@ -1148,6 +1158,7 @@ def _ebook_paragraphs(doc: Any, changes: Counter[str], attr_max: int = 120) -> N
             # showed as a blank line inside it (2026-11-30, critical)
             continue
         changes["0.14"] += _strip_edge_breaks(p)
+        in_cell = any(a.tag == qn("w:tc") for a in p.iterancestors())
         cur = p
         while (new := _split_at_break(cur, doc, None)) is not None:
             changes["0.5"] += 1
@@ -1156,8 +1167,12 @@ def _ebook_paragraphs(doc: Any, changes: Counter[str], attr_max: int = 120) -> N
             figure = new.find(f".//{qn('w:drawing')}") is not None and not _para_text(new).strip()
             if figure and any(st.name == "BS Figure" for st in doc.styles):
                 _set_style(new, doc, "BS Figure")
-            elif _is_attribution(new, attr_max) or (
-                norm(_para_text(new))[:1].islower() and not norm(_para_text(cur)).endswith(TERMINAL)
+            elif not in_cell and (
+                _is_attribution(new, attr_max)
+                or (
+                    norm(_para_text(new))[:1].islower()
+                    and not norm(_para_text(cur)).endswith(TERMINAL)
+                )
             ):
                 # a split-off coloured name stays bound to its quote, and a
                 # split that lands mid-sentence stays at line distance too
@@ -1232,6 +1247,11 @@ def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) 
                 trpr.append(OxmlElement("w:cantSplit"))
                 if n == 0 and len(rows) > 1:
                     trpr.append(OxmlElement("w:tblHeader"))
+                if n < len(rows) - 1:
+                    # the whole table moves as one block when it fits a page;
+                    # too-tall tables still break between rows (2026-12-01)
+                    for rp in tr.iter(qn("w:p")):
+                        Paragraph(rp, doc._body).paragraph_format.keep_with_next = True
             if n == 0 and len(rows) > 1:
                 for r in tr.iter(qn("w:r")):
                     if r.find(qn("w:t")) is not None:
@@ -1512,6 +1532,16 @@ def format_book(
     chapter_no: str | None = None
     seq: dict[str, int] = {"figure": 0, "table": 0}
     fielded: set[str] = set()  # sequences that already have a field in this chapter
+    # our own bookmarks from an earlier run are disposable too: removing them
+    # keeps the numbering deterministic when a formatted book is re-formatted
+    our_ids = set()
+    for bm in list(doc.element.body.iter(qn("w:bookmarkStart"))):
+        if str(bm.get(qn("w:name"))).startswith(("_Toc_bs_", "_Fig_bs_")):
+            our_ids.add(bm.get(qn("w:id")))
+            bm.getparent().remove(bm)
+    for bm in list(doc.element.body.iter(qn("w:bookmarkEnd"))):
+        if bm.get(qn("w:id")) in our_ids:
+            bm.getparent().remove(bm)
     bid = _bookmark_id(doc)
     front_started = False
     after_front_title = False
@@ -1526,6 +1556,11 @@ def format_book(
             continue
         text = norm(_para_text(el))
         result.changes["0.6"] += _remove_page_breaks(el)
+        if _style_name(el, doc) in ("BS Gen Register Title", "table of figures"):
+            # our own generated lists from an earlier run: disposable — they
+            # are regenerated, so re-formatting a formatted book stays stable
+            el.getparent().remove(el)
+            continue
         if idx in toc:
             if text:
                 result.removed_paragraphs.append(text)
@@ -1673,8 +1708,11 @@ def format_book(
         if idx in st.source_lines:
             for r in el.iter(qn("w:r")):
                 _clean_run(r, lang)
+            was_split = _style_name(el, doc) == SPLIT_SOURCE_STYLE
             _clean_paragraph(el)
-            _set_style(el, doc, roles["source"])
+            # a source split off its caption on an earlier run keeps that
+            # style (same look; it tells the checker its history)
+            _set_style(el, doc, SPLIT_SOURCE_STYLE if was_split else roles["source"])
             continue
         if el.find(f".//{qn('w:drawing')}") is not None and not text:
             # a paragraph holding only images; an image inside running text

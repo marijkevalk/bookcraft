@@ -162,10 +162,12 @@ def test_list_page_shows_input_and_both_outputs(client: TestClient, cfg: Config)
     (d / "rounds" / "round-002" / "round.json").write_text(json.dumps({"delivery": 1}))
     (d / "rounds" / "round-002" / "Structure_Preview.docx").write_bytes(_docx())
     _login(client)
+    (d / "rounds" / "round-001" / "Element_Inventory.html").write_text("<html>inv</html>")
     page = client.get("/susanne").text
     assert "Formatted books" in page
     assert "/susanne/pe-buch/original/v001-manuskript.docx" in page
     assert "/susanne/pe-buch/rounds/round-001/report.html" in page
+    assert "/susanne/pe-buch/rounds/round-001/Element_Inventory.html" in page
     assert "/susanne/pe-buch/rounds/round-002/Structure_Preview.docx" in page
     ok = client.get("/susanne/pe-buch/original/v001-manuskript.docx")
     assert ok.status_code == 200

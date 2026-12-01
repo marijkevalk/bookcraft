@@ -36,6 +36,7 @@ report and the formatted book. Only formatting — the text is never changed.</p
     <div class="io-col">
       <span class="io-label">Analysis report</span>
       {% if b.report %}<a href="/susanne/{{ b.name }}/rounds/{{ b.report }}">Read the report</a>
+      {% if b.inventory %}<br><a href="/susanne/{{ b.name }}/rounds/{{ b.inventory }}">Element inventory</a>{% endif %}
       {% else %}<span class="muted">not yet</span>{% endif %}
     </div>
     <div class="io-col">

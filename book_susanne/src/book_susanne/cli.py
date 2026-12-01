@@ -35,6 +35,7 @@ from book_susanne import (
     checker,
     deliver,
     docxread,
+    inventory,
     manual,
     pdfcheck,
     printpdf,
@@ -118,11 +119,24 @@ def analyze(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             (out / "analysis.json").write_text(json.dumps(result, indent=2, ensure_ascii=False))
             html = render_html(result, out.name.replace("-", " "))
             (out / "report.html").write_text(html)
+            inv = inventory.render_html(
+                inventory.classify(manuscript, st, layout),
+                layout,
+                _title(result, manuscript),
+                out.name.replace("-", " "),
+            )
+            (out / "Element_Inventory.html").write_text(inv)
             if not no_pdf:
                 write_pdf(html, out / "report.pdf")
+                write_pdf(inv, out / "Element_Inventory.pdf")
         except Exception as exc:
             # A failed round stays, clearly marked; it never offers a report (PRD O3).
-            for name in ("report.pdf", "report.html"):
+            for name in (
+                "report.pdf",
+                "report.html",
+                "Element_Inventory.pdf",
+                "Element_Inventory.html",
+            ):
                 (out / name).unlink(missing_ok=True)
             (out / "FAILED.txt").write_text(f"{type(exc).__name__}: {exc}\n")
             raise click.ClickException(f"{out.name} failed: {exc}") from exc

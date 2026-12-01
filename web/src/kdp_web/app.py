@@ -153,7 +153,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             if (d / "original" / "versions.json").exists()
             else []
         )
-        report = preview = ebook = None
+        report = preview = ebook = inventory = None
         failed = False
         for r in sorted((d / "rounds").glob("round-*")) if (d / "rounds").exists() else []:
             failed = (r / "FAILED.txt").exists()
@@ -161,6 +161,8 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
                 continue
             if (r / "analysis.json").exists() and (r / "report.html").exists():
                 report = f"{r.name}/report.html"
+                if (r / "Element_Inventory.html").exists():
+                    inventory = f"{r.name}/Element_Inventory.html"
             info = json.loads((r / "round.json").read_text()) if (r / "round.json").exists() else {}
             if (r / "NOT_READY.txt").exists():
                 continue
@@ -172,6 +174,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             "name": d.name,
             "input": versions[-1]["file"] if versions else None,
             "report": report,
+            "inventory": inventory,
             "formatted": ebook or preview,
             "failed": failed,
             "busy": report is None and preview is None and ebook is None and not failed,
