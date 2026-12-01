@@ -78,8 +78,6 @@ details.inline summary { cursor:pointer; color:var(--accent); font-size:.85rem; 
       </table>
     </div>
     <div class="actions">
-      <button class="quiet" type="button" style="margin-top:8px" onclick="unnumberedToText()">
-        Unnumbered picks → normal text</button>
       <button style="margin-top:8px">Save the corrections</button>
       <button class="quiet" type="button" style="margin-top:8px"
         onclick="document.getElementById('allelements').close()">Close</button>
@@ -96,11 +94,6 @@ function openInv(label) {
     tr.style.display = (!label || LABELS[el] === label) ? "" : "none";
   });
   document.getElementById("allelements").showModal();
-}
-function unnumberedToText() {
-  document.querySelectorAll("#allelements select").forEach(function (s) {
-    if (s.offsetParent !== null && !/^\d/.test(s.dataset.text || "")) s.value = "text";
-  });
 }
 </script>
 {% endblock %}
