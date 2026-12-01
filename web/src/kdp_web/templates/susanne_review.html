@@ -8,7 +8,7 @@
 then make the book with one click.</p>
 
 <div class="card">
-  <h2 style="margin-top:0">Step 2 · In this book</h2>
+  <h2 style="margin-top:0">In this book</h2>
   <div class="chips">
     <span class="chip"><b>{{ counts.chapters }}</b> chapters</span>
     <span class="chip"><b>{{ counts.subchapters }}</b> subchapters</span>
@@ -44,7 +44,7 @@ then make the book with one click.</p>
 {% endif %}
 
 <form method="post" action="/susanne/{{ name }}/run/format" class="card next">
-  <h2 style="margin-top:0">Step 3 · All good?</h2>
+  <h2 style="margin-top:0">All good?</h2>
   <p class="muted">This makes the complete book (e-book, paperback, hardcover) and the
   final report. Saved corrections are applied automatically.</p>
   <input type="hidden" name="csrf" value="{{ csrf }}">

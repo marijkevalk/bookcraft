@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Books — KDP susanne{% endblock %}
+{% block main %}
+<p class="muted"><a href="/susanne">KDP susanne</a> /</p>
+<h1>Books</h1>
+<p><a class="btn quiet" href="/susanne">+ New book</a></p>
+{% if not books %}<p class="muted">Nothing yet.</p>{% endif %}
+{% for b in books %}
+<div class="card book">
+  <div class="book-head">
+    <span class="book-name">{{ b.name }}</span>
+    {% if b.failed %}<span class="tag bad">failed</span>
+    {% elif b.busy %}<span class="tag warn">working…</span>
+    {% elif b.formatted %}<span class="tag ok">book ready</span>
+    {% elif b.report %}<span class="tag warn">check it</span>
+    {% else %}<span class="tag warn">working…</span>{% endif %}
+  </div>
+  <div class="actions">
+    {% if b.formatted %}
+      <a class="btn" href="/susanne/{{ b.name }}/rounds/{{ b.formatted }}">Download the e-book</a>
+      <a class="btn quiet" href="/susanne/{{ b.name }}/review">Review / new version</a>
+    {% elif b.report %}
+      <a class="btn" href="/susanne/{{ b.name }}/review">Check it &amp; make the book</a>
+    {% endif %}
+  </div>
+  <details class="io-details" style="margin-top:10px">
+    <summary style="cursor:pointer;color:var(--muted);font-size:.88rem;font-weight:600">Files</summary>
+    <div class="io">
+      <div class="io-col">
+        <span class="io-label">Input</span>
+        {% if b.input %}<a href="/susanne/{{ b.name }}/original/{{ b.input }}">{{ b.input }}</a>
+        {% else %}<span class="muted">—</span>{% endif %}
+      </div>
+      <div class="io-col">
+        <span class="io-label">Analysis report</span>
+        {% if b.report %}<a href="/susanne/{{ b.name }}/rounds/{{ b.report }}">Read the report</a>
+        {% if b.inventory %}<br><a href="/susanne/{{ b.name }}/rounds/{{ b.inventory }}">Element inventory</a>{% endif %}
+        {% else %}<span class="muted">not yet</span>{% endif %}
+      </div>
+      <div class="io-col">
+        <span class="io-label">Formatted book</span>
+        {% if b.formatted %}<a href="/susanne/{{ b.name }}/rounds/{{ b.formatted }}">Download (.docx)</a>
+        {% else %}<span class="muted">not yet</span>{% endif %}
+      </div>
+    </div>
+  </details>
+</div>
+{% endfor %}
+{% endblock %}

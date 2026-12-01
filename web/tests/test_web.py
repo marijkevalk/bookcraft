@@ -233,8 +233,10 @@ def test_list_page_shows_input_and_both_outputs(client: TestClient, cfg: Config)
     (d / "rounds" / "round-002" / "Structure_Preview.docx").write_bytes(_docx())
     _login(client)
     (d / "rounds" / "round-001" / "Element_Inventory.html").write_text("<html>inv</html>")
-    page = client.get("/susanne").text
-    assert "New book" in page and "Upload" in page  # the one-screen flow page
+    start = client.get("/susanne").text
+    assert "New book" in start and "Upload" in start  # screen 1: the upload only
+    assert "Read the report" not in start
+    page = client.get("/susanne/books").text
     assert "/susanne/pe-buch/original/v001-manuskript.docx" in page
     assert "/susanne/pe-buch/rounds/round-001/report.html" in page
     assert "/susanne/pe-buch/rounds/round-001/Element_Inventory.html" in page
@@ -252,7 +254,7 @@ def test_list_page_shows_input_and_both_outputs(client: TestClient, cfg: Config)
         json.dumps({"delivery": 2, "date": "2026-11-30T15:45:00+00:00"})
     )
     (d / "rounds" / "round-003" / "Ebook_Formatted.docx").write_bytes(_docx())
-    page = client.get("/susanne").text
+    page = client.get("/susanne/books").text
     assert "/susanne/pe-buch/rounds/round-003/Ebook_Formatted.docx" in page
     assert "Structure_Preview.docx" not in page
     # the download name carries the round's date and time

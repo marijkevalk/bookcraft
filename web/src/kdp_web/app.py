@@ -183,16 +183,32 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             "busy": report is None and preview is None and ebook is None and not failed,
         }
 
+    def _cards() -> list[dict[str, Any]]:
+        if not cfg.books.exists():
+            return []
+        return [book_card(p) for p in sorted(cfg.books.iterdir()) if (p / "settings.yml").exists()]
+
     @app.get("/susanne", response_class=HTMLResponse)
-    def susanne_list(request: Request, msg: str = "") -> Response:
+    def susanne_start(request: Request, msg: str = "") -> Response:
         if (r := guard(request)) is not None:
             return r
-        books = (
-            [book_card(p) for p in sorted(cfg.books.iterdir()) if (p / "settings.yml").exists()]
-            if cfg.books.exists()
-            else []
+        try:
+            last = json.loads(request.cookies.get("kdp_last", "") or "{}")
+        except ValueError:
+            last = {}
+        return page(
+            request,
+            "susanne_new.html",
+            names=[b["name"] for b in _cards()],
+            last=last if isinstance(last, dict) else {},
+            msg=msg,
         )
-        return page(request, "susanne_list.html", books=books, msg=msg)
+
+    @app.get("/susanne/books", response_class=HTMLResponse)
+    def susanne_books(request: Request, msg: str = "") -> Response:
+        if (r := guard(request)) is not None:
+            return r
+        return page(request, "susanne_books.html", books=_cards(), msg=msg)
 
     @app.post("/susanne/new")
     async def susanne_new(
@@ -231,7 +247,16 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         job = jobs.submit(
             f"{slug}: new book — the analysis first", f"/susanne/{slug}/review", steps
         )
-        return RedirectResponse(f"/jobs/{job}", status_code=303)
+        res = RedirectResponse(f"/jobs/{job}", status_code=303)
+        res.set_cookie(
+            "kdp_last",
+            json.dumps({"name": name, "profile": profile, "answers_from": answers_from}),
+            httponly=True,
+            secure=cfg.secure_cookies,
+            samesite="strict",
+            max_age=86400 * 180,
+        )
+        return res
 
     def book_state(d: Path) -> dict[str, Any]:
         settings = yaml.safe_load((d / "settings.yml").read_text()) or {}
@@ -343,7 +368,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             return r
         if book_dir(name) is None or step not in STEPS:
             return back("/susanne", "No such book or step.")
-        where = "/susanne" if step == "format" else f"/susanne/{name}"
+        where = f"/susanne/{name}/done" if step == "format" else f"/susanne/{name}"
         job = jobs.submit(f"{name}: {STEPS[step]}", where, [susanne(step, "--name", name)])
         return RedirectResponse(f"/jobs/{job}", status_code=303)
 
@@ -397,6 +422,15 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             ],
         )
         return RedirectResponse(f"/jobs/{job}", status_code=303)
+
+    @app.get("/susanne/{name}/done", response_class=HTMLResponse)
+    def susanne_done(request: Request, name: str, msg: str = "") -> Response:
+        if (r := guard(request)) is not None:
+            return r
+        d = book_dir(name)
+        if d is None:
+            return back("/susanne", "No such book.")
+        return page(request, "susanne_done.html", b=book_card(d), msg=msg)
 
     @app.post("/susanne/{name}/version")
     async def susanne_version(

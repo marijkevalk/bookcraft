@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}{{ b.name }} — done — KDP susanne{% endblock %}
+{% block main %}
+<div style="max-width:560px;margin:0 auto">
+<p class="muted"><a href="/susanne">KDP susanne</a> /</p>
+<h1 style="margin-bottom:.1em">{{ b.name }}</h1>
+{% set step = 4 %}{% include "_steps.html" %}
+{% if b.formatted %}
+<div class="card next">
+  <h2 style="margin-top:0">The book is ready <span class="tag ok">done</span></h2>
+  <p class="muted">The complete book and the final report. The download name carries the
+  date and time of this round.</p>
+  <a class="btn big" style="width:100%;display:block" href="/susanne/{{ b.name }}/rounds/{{ b.formatted }}">Download the e-book</a>
+  <p class="muted" style="margin-bottom:0">
+    <a href="/susanne/{{ b.name }}/rounds/{{ b.report }}">The analysis report</a>
+    {% if b.inventory %} · <a href="/susanne/{{ b.name }}/rounds/{{ b.inventory }}">element inventory</a>{% endif %}
+  </p>
+</div>
+<div class="actions" style="justify-content:center">
+  <a class="btn quiet" href="/susanne/{{ b.name }}/review">New version / corrections</a>
+  <a class="btn quiet" href="/susanne">Another book</a>
+  <a class="btn quiet" href="/susanne/books">All books</a>
+</div>
+{% else %}
+<div class="card"><p class="muted" style="margin:0">The book is not made yet —
+<a href="/susanne/{{ b.name }}/review">check the analysis and make it</a>.</p></div>
+{% endif %}
+</div>
+{% endblock %}
