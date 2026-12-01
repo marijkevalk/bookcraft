@@ -62,7 +62,10 @@ def test_answers_are_saved_and_used(tmp_path: Path, manuscript: Path) -> None:
     )
     runner.invoke(cli, ["analyze", "--book", str(book_dir), "--no-pdf"])
     data = json.loads((book_dir / "rounds" / "round-001" / "analysis.json").read_text())
-    assert [h["text"] for h in data["structure"]["uncertain"]] == ["2.1.1 Dritte Ebene"]
+    texts = [h["text"] for h in data["structure"]["uncertain"]]
+    # the answered line is settled; the x.y.z line (and, since numbered-only
+    # became the default, the unnumbered bold lines) remain picks
+    assert "2.1.1 Dritte Ebene" in texts and "Wichtig ist dies" not in texts
 
 
 def test_a_changed_original_stops_the_run(tmp_path: Path, manuscript: Path) -> None:

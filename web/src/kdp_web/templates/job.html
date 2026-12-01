@@ -19,6 +19,11 @@ details.tech summary { cursor:pointer; color:var(--muted); font-size:.88rem; fon
   {% if job.status in ("queued", "running") %}
     <div class="spin" aria-hidden="true"></div>
     <h2 style="margin:0">{{ job.title }}</h2>
+    {% if pct is not none %}
+    <div style="max-width:320px;margin:14px auto 0;height:8px;border-radius:4px;background:var(--line);overflow:hidden">
+      <div style="width:{{ pct }}%;height:100%;border-radius:4px;background:var(--accent);transition:width .6s"></div>
+    </div>
+    {% endif %}
     {% set lp = job.link.split("/") %}
     {% if lp|length > 2 and lp[1] == "susanne" %}<p class="muted">{{ lp[2] }}</p>{% endif %}
     {% if job.status == "queued" %}<p class="muted">Waiting for another step to finish…</p>{% endif %}

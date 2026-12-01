@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -800,7 +801,12 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         job = jobs.get(job_id)
         if job is None:
             return back("/", "No such step.")
-        return page(request, "job.html", job=job)
+        # a soft progress bar: elapsed against what this kind of step usually takes
+        pct = None
+        if job["status"] == "running":
+            expected = 240.0 if "Formatting" in job["title"] else 90.0
+            pct = min(95, int(100 * (time.time() - job["created"]) / expected))
+        return page(request, "job.html", pct=pct, job=job)
 
     def _serve(path: Path, root: Path, download_name: str | None = None) -> Response:
         try:

@@ -6,6 +6,7 @@
 .rows td.num { text-align:right; font-weight:750; width:48px; font-variant-numeric:tabular-nums; }
 .rows td.cert { font-variant-numeric:tabular-nums; white-space:nowrap; width:150px;
                 text-align:right; }
+.cert .s, .cert .a, .cert .u { display:inline-block; min-width:3ch; text-align:right; }
 .cert .s { color:var(--ok); } .cert .a { color:#24478f; } .cert .u { color:var(--warn); }
 .cert .sep { color:#c6cdd9; padding:0 4px; }
 .rows th { font-size:.78rem; color:var(--muted); font-weight:650; text-transform:uppercase;
@@ -32,7 +33,7 @@ details.inline summary { cursor:pointer; color:var(--accent); font-size:.85rem; 
       <td class="cert"><span class="s">{{ r.sure }}</span><span class="sep">|</span><span
         class="a">{{ r.almost }}</span><span class="sep">|</span><span class="u">{{ r.unsure }}</span></td>
       <td style="width:76px">
-        <button type="button" class="quiet" onclick="openInv({{ r.label|tojson }})">View</button>
+        <button type="button" class="quiet" onclick='openInv({{ r.label|tojson }})'>View</button>
       </td>
     </tr>
   {% endfor %}
@@ -83,14 +84,6 @@ details.inline summary { cursor:pointer; color:var(--accent); font-size:.85rem; 
       <button class="quiet" type="button" style="margin-top:8px"
         onclick="document.getElementById('allelements').close()">Close</button>
     </div>
-  </form>
-  <form method="post" action="/susanne/{{ name }}/detection" style="border-top:1px solid var(--line);margin-top:14px;padding-top:6px">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label style="display:flex;align-items:center;gap:8px;font-weight:400">
-      <input type="checkbox" name="numbered" style="margin:0"{% if numbered_only %} checked{% endif %}>
-      Every heading in this manuscript carries a number — unnumbered bold lines stay normal text
-    </label>
-    <button class="quiet">Apply — analyse again</button>
   </form>
 </dialog>
 
