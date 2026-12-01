@@ -1,18 +1,39 @@
 {% extends "base.html" %}
-{% block title %}{{ b.name }} — done — KDP susanne{% endblock %}
+{% block title %}{{ b.name }} — formatted — KDP susanne{% endblock %}
 {% block main %}
-<div style="max-width:560px;margin:24px auto 0">
+<div style="max-width:600px;margin:24px auto 0">
 {% if b.formatted %}
 <div class="card next">
   <h2 style="margin-top:0">{{ b.name }} is formatted <span class="tag ok">done</span></h2>
-  <p class="muted">The complete formatted manuscript and the final report. The download name carries the
-  date and time of this round.</p>
-  <a class="btn big" style="width:100%;display:block" href="/susanne/{{ b.name }}/rounds/{{ b.formatted }}">Download the e-book</a>
-  <p class="muted" style="margin-bottom:0">
-    <a href="/susanne/{{ b.name }}/rounds/{{ b.report }}">The analysis report</a>
-    {% if b.inventory %} · <a href="/susanne/{{ b.name }}/rounds/{{ b.inventory }}">element inventory</a>{% endif %}
-  </p>
+  <div class="actions">
+    <a class="btn" href="/susanne/{{ b.name }}/rounds/{{ b.formatted }}">Download e-book</a>
+    <a class="btn quiet" href="/susanne/{{ b.name }}/rounds/{{ summary.round }}/report.pdf">Download report</a>
+    {% if b.inventory %}<a class="btn quiet" href="/susanne/{{ b.name }}/rounds/{{ b.inventory }}">Element inventory</a>{% endif %}
+  </div>
+  <p class="muted" style="margin-bottom:0">The download name carries the date and time of
+  this round{% if summary.date %} ({{ summary.date }}){% endif %}.</p>
 </div>
+
+{% if summary %}
+<div class="card">
+  <h2 style="margin-top:0">Summary of the checks</h2>
+  <div class="chips">
+    {% if summary.gate %}<span class="chip"><b>ready</b> — every content check passed</span>
+    {% else %}<span class="chip"><b>not ready</b> — content checks failed</span>{% endif %}
+    <span class="chip"><b>{{ summary.passed }}</b> checks passed</span>
+    <span class="chip"><b>{{ summary.failed|length }}</b> to look at</span>
+  </div>
+  {% if summary.failed %}
+  <table>
+  {% for f in summary.failed %}
+    <tr><td style="width:190px">{{ f.what }}</td><td class="muted">{{ f.detail }}</td></tr>
+  {% endfor %}
+  </table>
+  <p class="muted" style="margin-bottom:0">Details and locations are in the report.</p>
+  {% endif %}
+</div>
+{% endif %}
+
 <div class="actions" style="justify-content:center">
   <a class="btn quiet" href="/susanne/{{ b.name }}/review">New version / corrections</a>
   <a class="btn quiet" href="/susanne">Another manuscript</a>

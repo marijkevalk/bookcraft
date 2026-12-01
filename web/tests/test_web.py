@@ -227,6 +227,36 @@ def test_new_version_and_adopt(client: TestClient, cfg: Config) -> None:
     assert d.exists()
 
 
+def test_done_page_shows_buttons_and_summary(client: TestClient, cfg: Config) -> None:
+    d = _fake_book(cfg)
+    r3 = d / "rounds" / "round-003"
+    r3.mkdir()
+    (r3 / "round.json").write_text(
+        json.dumps({"delivery": 2, "date": "2026-12-01T21:30:00+00:00", "gate": True})
+    )
+    (r3 / "Ebook_Formatted.docx").write_bytes(_docx())
+    (r3 / "report.pdf").write_bytes(b"%PDF-1.7")
+    (r3 / "checks.json").write_text(
+        json.dumps(
+            {
+                "E-book": [
+                    {"id": "1.1", "title": "Word sequence", "status": "passed", "detail": ""},
+                    {
+                        "id": "7.1",
+                        "title": "One caption each",
+                        "status": "failed",
+                        "detail": "1 image",
+                    },
+                ]
+            }
+        )
+    )
+    _login(client)
+    page = client.get("/susanne/pe-buch/done").text
+    assert "is formatted" in page and "Download e-book" in page and "Download report" in page
+    assert "Summary of the checks" in page and "7.1 One caption each" in page
+
+
 def test_book_page_shows_tool_picks_as_corrections(client: TestClient, cfg: Config) -> None:
     _fake_book(cfg)
     _login(client)

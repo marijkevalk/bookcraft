@@ -490,7 +490,29 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         d = book_dir(name)
         if d is None:
             return back("/susanne", "No such book.")
-        return page(request, "susanne_done.html", b=book_card(d), msg=msg)
+        b = book_card(d)
+        summary: dict[str, Any] = {}
+        if b["formatted"]:
+            rnd = d / "rounds" / b["formatted"].split("/")[0]
+            try:
+                info = json.loads((rnd / "round.json").read_text())
+                checks = json.loads((rnd / "checks.json").read_text())
+            except (OSError, ValueError):
+                info, checks = {}, {}
+            results = [r for rs in checks.values() for r in rs]
+            failed: dict[str, str] = {}
+            for r in results:
+                if r.get("status") == "failed":
+                    failed.setdefault(f"{r.get('id')} {r.get('title')}", r.get("detail", ""))
+            summary = {
+                "round": rnd.name,
+                "gate": info.get("gate"),
+                "date": str(info.get("date", ""))[:16].replace("T", " "),
+                "passed": sum(1 for r in results if r.get("status") == "passed"),
+                "failed": [{"what": k, "detail": v} for k, v in failed.items()],
+                "not_run": sum(1 for r in results if r.get("status") == "not run"),
+            }
+        return page(request, "susanne_done.html", b=b, name=name, summary=summary, msg=msg)
 
     @app.post("/susanne/{name}/detection")
     def susanne_detection(
