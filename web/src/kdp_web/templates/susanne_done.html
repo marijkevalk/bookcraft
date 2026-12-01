@@ -8,7 +8,6 @@
   <div class="actions">
     <a class="btn" href="/susanne/{{ b.name }}/rounds/{{ b.formatted }}">Download e-book</a>
     <a class="btn quiet" href="/susanne/{{ b.name }}/rounds/{{ summary.round }}/report.pdf">Download report</a>
-    {% if b.inventory %}<a class="btn quiet" href="/susanne/{{ b.name }}/rounds/{{ b.inventory }}">Element inventory</a>{% endif %}
   </div>
   <p class="muted" style="margin-bottom:0">The download name carries the date and time of
   this round{% if summary.date %} ({{ summary.date }}){% endif %}.</p>
@@ -34,11 +33,6 @@
 </div>
 {% endif %}
 
-<div class="actions" style="justify-content:center">
-  <a class="btn quiet" href="/susanne/{{ b.name }}/review">New version / corrections</a>
-  <a class="btn quiet" href="/susanne">Another manuscript</a>
-  <a class="btn quiet" href="/susanne/books">All manuscripts</a>
-</div>
 {% else %}
 <div class="card"><p class="muted" style="margin:0">Not formatted yet —
 <a href="/susanne/{{ b.name }}/review">check the analysis and format it</a>.</p></div>
