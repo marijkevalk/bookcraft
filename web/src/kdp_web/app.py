@@ -804,8 +804,9 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         # a soft progress bar: elapsed against what this kind of step usually takes
         pct = None
         if job["status"] == "running":
-            expected = 240.0 if "Formatting" in job["title"] else 90.0
-            pct = min(95, int(100 * (time.time() - job["created"]) / expected))
+            expected = 240.0 if "Formatting" in str(job["title"]) else 90.0
+            started = float(job["created"])  # type: ignore[arg-type]
+            pct = min(95, int(100 * (time.time() - started) / expected))
         return page(request, "job.html", pct=pct, job=job)
 
     def _serve(path: Path, root: Path, download_name: str | None = None) -> Response:
