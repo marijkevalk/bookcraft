@@ -196,11 +196,20 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             last = json.loads(request.cookies.get("kdp_last", "") or "{}")
         except ValueError:
             last = {}
+        if not isinstance(last, dict):
+            last = {}
+        # suggest a free name, so a test run is: pick the file, click upload
+        slug = book_name(str(last.get("name", "")))
+        if slug and (cfg.books / slug).exists():
+            i = 2
+            while (cfg.books / f"{slug}-{i}").exists():
+                i += 1
+            last["name"] = f"{slug}-{i}"
         return page(
             request,
             "susanne_new.html",
             names=[b["name"] for b in _cards()],
-            last=last if isinstance(last, dict) else {},
+            last=last,
             msg=msg,
         )
 
