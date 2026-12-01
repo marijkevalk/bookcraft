@@ -12,9 +12,14 @@ report and the formatted book. Only formatting — the text is never changed.</p
   <input type="text" id="name" name="name" placeholder="e.g. pe-buch" required>
   <label for="manuscript">Manuscript (Word .docx)</label>
   <input type="file" id="manuscript" name="manuscript" accept=".docx" required>
-  <p class="muted">The original stays untouched. Where the tool isn't sure about a heading it
-  picks the most likely kind itself — its picks are listed at the top of the analysis report.</p>
-  <button>Upload — analysis report + formatted book</button>
+  <label for="profile">Layout profile</label>
+  <select id="profile" name="profile">
+    <option value="susanne_pe_profile" selected>susanne_pe_profile</option>
+    <option value="default_profile">default_profile</option>
+  </select>
+  <p class="muted">The original stays untouched. First the analysis: you see what the tool
+  recognised, correct any doubtful pick, and then make the book with one click.</p>
+  <button>Upload — analyse the manuscript</button>
 </form>
 
 <h2>Formatted books</h2>
@@ -42,6 +47,7 @@ report and the formatted book. Only formatting — the text is never changed.</p
     <div class="io-col">
       <span class="io-label">Formatted book</span>
       {% if b.formatted %}<a href="/susanne/{{ b.name }}/rounds/{{ b.formatted }}">Download (.docx)</a>
+      {% elif b.report %}<a href="/susanne/{{ b.name }}/review">Review &amp; make the book</a>
       {% else %}<span class="muted">not yet</span>{% endif %}
     </div>
   </div>

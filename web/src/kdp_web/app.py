@@ -27,10 +27,11 @@ from kdp_web.uploads import book_name, check_docx, check_image
 COOKIE = "kdp_session"
 FILE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,120}\.(docx|pdf|html|yml|txt|json)$")
 KINDS = ("chapter", "part", "subchapter", "subheading", "text")
+PROFILES = ("susanne_pe_profile", "default_profile")
 STEPS = {
     "analyze": "Analysis",
     "preview": "Delivery 1 — structure preview and sample pages",
-    "format": "Delivery 2 — paperback, hardcover and e-book",
+    "format": "The formatted book — e-book, paperback and hardcover",
     "print-pdf": "Print PDFs",
 }
 REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'"
@@ -197,6 +198,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         name: str = Form(...),
         manuscript: UploadFile | None = None,
         csrf: str = Form(""),
+        profile: str = Form(PROFILES[0]),
     ) -> Response:
         if (r := guard(request, csrf, post=True)) is not None:
             return r
@@ -215,13 +217,14 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         src = inbox / (book_name(Path(manuscript.filename or "manuscript").stem) or "manuscript")
         src = src.with_suffix(".docx")
         src.write_bytes(data)
+        if profile not in PROFILES:
+            return back("/susanne", "Choose a known profile.")
         job = jobs.submit(
-            f"{slug}: new book — analysis report and formatted book",
-            "/susanne",
+            f"{slug}: new book — the analysis first",
+            f"/susanne/{slug}/review",
             [
-                susanne("init", str(src), "--name", slug),
+                susanne("init", str(src), "--name", slug, "--profile", profile),
                 susanne("analyze", "--name", slug),
-                susanne("format", "--name", slug),
             ],
         )
         return RedirectResponse(f"/jobs/{job}", status_code=303)
@@ -323,9 +326,12 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             if k.startswith("q:") and str(v) in KINDS:
                 ok, out = run_now(susanne("answer", "--name", name, k[2:], str(v)))
                 if not ok:
-                    return back(f"/susanne/{name}", out[-200:])
+                    return back(f"/susanne/{name}/review", out[-200:])
                 done += 1
-        return back(f"/susanne/{name}", f"{done} correction(s) saved — run the analysis again.")
+        return back(
+            f"/susanne/{name}/review",
+            f"{done} correction(s) saved — nothing is formatted yet; the book uses them.",
+        )
 
     @app.post("/susanne/{name}/run/{step}")
     def susanne_run(request: Request, name: str, step: str, csrf: str = Form("")) -> Response:
@@ -333,8 +339,58 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             return r
         if book_dir(name) is None or step not in STEPS:
             return back("/susanne", "No such book or step.")
+        where = "/susanne" if step == "format" else f"/susanne/{name}"
+        job = jobs.submit(f"{name}: {STEPS[step]}", where, [susanne(step, "--name", name)])
+        return RedirectResponse(f"/jobs/{job}", status_code=303)
+
+    @app.get("/susanne/{name}/review", response_class=HTMLResponse)
+    def susanne_review(request: Request, name: str, msg: str = "") -> Response:
+        if (r := guard(request)) is not None:
+            return r
+        d = book_dir(name)
+        if d is None:
+            return back("/susanne", "No such book.")
+        settings = yaml.safe_load((d / "settings.yml").read_text()) or {}
+        latest = None
+        for rnd in sorted((d / "rounds").glob("round-*")) if (d / "rounds").exists() else []:
+            if (rnd / "analysis.json").exists() and not (rnd / "FAILED.txt").exists():
+                latest = rnd
+        if latest is None:
+            return back("/susanne", "No analysis yet — upload the manuscript first.")
+        a = json.loads((latest / "analysis.json").read_text())
+        return page(
+            request,
+            "susanne_review.html",
+            name=name,
+            counts=a["counts"],
+            pages=a["pages"],
+            questions=[
+                {"key": h["key"], "text": h["text"], "kind": h["kind"], "reason": h["reason"]}
+                for h in a["structure"]["uncertain"]
+            ],
+            kinds=KINDS,
+            round_name=latest.name,
+            inventory=(latest / "Element_Inventory.html").exists(),
+            profile=str(settings.get("profile", "default_profile")),
+            profiles=PROFILES,
+            msg=msg,
+        )
+
+    @app.post("/susanne/{name}/profile")
+    def susanne_profile(
+        request: Request, name: str, profile: str = Form(...), csrf: str = Form("")
+    ) -> Response:
+        if (r := guard(request, csrf, post=True)) is not None:
+            return r
+        if book_dir(name) is None or profile not in PROFILES:
+            return back("/susanne", "No such book or profile.")
         job = jobs.submit(
-            f"{name}: {STEPS[step]}", f"/susanne/{name}", [susanne(step, "--name", name)]
+            f"{name}: switch to {profile} and analyse again",
+            f"/susanne/{name}/review",
+            [
+                susanne("profile", "--name", name, profile),
+                susanne("analyze", "--name", name),
+            ],
         )
         return RedirectResponse(f"/jobs/{job}", status_code=303)
 

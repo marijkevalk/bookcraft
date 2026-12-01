@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} — review — KDP susanne{% endblock %}
+{% block main %}
+<p class="muted"><a href="/susanne">KDP susanne</a> /</p>
+<h1>{{ name }} — what the tool saw</h1>
+<p class="muted">Nothing is formatted yet. Check what was recognised, correct any pick,
+then make the book with one click.</p>
+
+<div class="grid">
+  <div class="card"><h2 style="margin-top:0">In this book</h2>
+    <ul class="files">
+      <li>{{ counts.chapters }} chapters · {{ counts.subchapters }} subchapters ·
+          {{ counts.subheadings }} subheadings</li>
+      <li>{{ counts.images }} images · {{ counts.tables }} tables ·
+          {{ counts.footnotes }} footnotes</li>
+      <li>{{ "{:,}".format(counts.words).replace(",", ".") }} words ·
+          estimated {{ pages.low }}–{{ pages.high }} print pages</li>
+    </ul>
+    <p class="muted" style="margin-bottom:0">
+      {% if inventory %}<a href="/susanne/{{ name }}/rounds/{{ round_name }}/Element_Inventory.html">The full element inventory</a> ·{% endif %}
+      <a href="/susanne/{{ name }}/rounds/{{ round_name }}/report.html">the analysis report</a></p>
+  </div>
+  <form method="post" action="/susanne/{{ name }}/profile" class="card">
+    <h2 style="margin-top:0">Profile</h2>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="profile">The layout flavour for this book</label>
+    <select id="profile" name="profile">
+      {% for p in profiles %}<option value="{{ p }}"{% if p == profile %} selected{% endif %}>{{ p }}</option>{% endfor %}
+    </select>
+    <button class="quiet">Switch profile — analyse again</button>
+  </form>
+</div>
+
+{% if questions %}
+<form method="post" action="/susanne/{{ name }}/answers" class="card">
+  <h2 style="margin-top:0">The tool's picks — {{ questions|length }} line(s)</h2>
+  <p class="muted">These lines could be two things; the tool chose the safest. Wrong pick?
+  Change it here — corrections are kept and used when the book is made.</p>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <table>
+  {% for q in questions %}
+    <tr><td><b>{{ q.text }}</b><br><span class="muted">{{ q.reason }}</span></td>
+    <td style="width:170px"><select name="q:{{ q.key }}" aria-label="What is this line?">
+      {% for k in kinds %}<option value="{{ k }}"{% if k == q.kind %} selected{% endif %}>{{ k }}</option>{% endfor %}
+    </select></td></tr>
+  {% endfor %}
+  </table>
+  <button class="quiet">Save the corrections</button>
+</form>
+{% endif %}
+
+<form method="post" action="/susanne/{{ name }}/run/format" class="card next">
+  <h2 style="margin-top:0">All good?</h2>
+  <p class="muted">This makes the complete book (e-book, paperback, hardcover) and the
+  final report. Corrections above are applied automatically.</p>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button>Make the book</button>
+</form>
+{% endblock %}

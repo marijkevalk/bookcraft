@@ -879,6 +879,22 @@ def print_pdf(book_dir: str | None, name: str | None) -> None:
     _summary(out, pages, [r for _, rs in sets for r in rs])
 
 
+@cli.command("profile")
+@click.option("--book", "book_dir", type=click.Path(file_okay=False))
+@click.option("--name")
+@click.argument("profile_name")
+def profile_cmd(book_dir: str | None, name: str | None, profile_name: str) -> None:
+    """Switch the book to another layout profile (fails on an unknown one)."""
+    from book_susanne.project import load_profile
+
+    load_profile(profile_name)  # fail early
+    book = _book(book_dir, name)
+    data = book.settings()
+    data["profile"] = profile_name
+    book.save_settings(data)
+    click.echo(f"profile: {profile_name}")
+
+
 @cli.command()
 @click.option("--book", "book_dir", type=click.Path(file_okay=False))
 @click.option("--name")

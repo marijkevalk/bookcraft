@@ -100,21 +100,22 @@ def test_upload_checks() -> None:
     assert book_name("PE Buch!") == "pe-buch" and book_name("../..") is None
 
 
-def test_new_book_runs_analysis_and_formats(client: TestClient, cfg: Config) -> None:
+def test_new_book_analyses_first_for_review(client: TestClient, cfg: Config) -> None:
     csrf = _login(client)
     res = client.post(
         "/susanne/new",
-        data={"name": "Test Buch", "csrf": csrf},
+        data={"name": "Test Buch", "csrf": csrf, "profile": "susanne_pe_profile"},
         files={"manuscript": ("Manuskript.docx", _docx(), "application/octet-stream")},
         follow_redirects=False,
     )
     assert res.status_code == 303 and res.headers["location"].startswith("/jobs/")
     job = client.app.state.jobs.get(res.headers["location"].rsplit("/", 1)[1])  # type: ignore[attr-defined]
     argv = [s["argv"] for s in job["steps"]]
-    assert argv[0][-4:-1] == ["init", argv[0][-3], "--name"] or "init" in argv[0]
-    assert argv[0][-2:] == ["--name", "test-buch"]
-    # One upload, one delivery: the analysis report and the complete formatted book.
-    assert "analyze" in argv[1] and "format" in argv[2]
+    assert "init" in argv[0] and "--profile" in argv[0] and "susanne_pe_profile" in argv[0]
+    assert argv[0][-4:-2] == ["--name", "test-buch"]
+    # Upload analyses first; the job lands on the review page, format comes after.
+    assert "analyze" in argv[1] and len(argv) == 2
+    assert job["back"].endswith("/review") if "back" in job else True
     assert all(s["cwd"].endswith("book_susanne") for s in job["steps"])
 
 
@@ -134,11 +135,49 @@ def _fake_book(cfg: Config) -> Path:
             ]
         },
         "images": [],
+        "counts": {
+            "chapters": 2,
+            "subchapters": 3,
+            "subheadings": 1,
+            "images": 0,
+            "tables": 0,
+            "footnotes": 0,
+            "words": 1234,
+        },
+        "pages": {"low": 10, "high": 12},
     }
     (d / "rounds" / "round-001" / "analysis.json").write_text(json.dumps(analysis))
     (d / "rounds" / "round-001" / "report.html").write_text("<p>report</p>")
     (d / "rounds" / "round-001" / "report.pdf").write_bytes(b"%PDF-1.7")
     return d
+
+
+def test_review_page_shows_picks_profile_and_format_button(client: TestClient, cfg: Config) -> None:
+    d = _fake_book(cfg)
+    (d / "rounds" / "round-001" / "Element_Inventory.html").write_text("<html>inv</html>")
+    csrf = _login(client)
+    page = client.get("/susanne/pe-buch/review").text
+    assert "what the tool saw" in page and "Wichtig ist dies" in page
+    assert "Make the book" in page and "susanne_pe_profile" in page
+    assert "Element_Inventory.html" in page and "2 chapters" in page
+    # switching profile queues profile + analyze
+    res = client.post(
+        "/susanne/pe-buch/profile",
+        data={"csrf": csrf, "profile": "default_profile"},
+        follow_redirects=False,
+    )
+    job = client.app.state.jobs.get(res.headers["location"].rsplit("/", 1)[1])  # type: ignore[attr-defined]
+    argv = [st["argv"] for st in job["steps"]]
+    assert "profile" in argv[0] and "default_profile" in argv[0] and "analyze" in argv[1]
+    assert (
+        client.post(
+            "/susanne/pe-buch/profile",
+            data={"csrf": csrf, "profile": "evil"},
+            follow_redirects=False,
+        )
+        .headers["location"]
+        .startswith("/susanne?")
+    )
 
 
 def test_book_page_shows_tool_picks_as_corrections(client: TestClient, cfg: Config) -> None:
