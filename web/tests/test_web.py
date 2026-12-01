@@ -173,10 +173,9 @@ def test_review_page_shows_picks_profile_and_format_button(client: TestClient, c
     )
     csrf = _login(client)
     page = client.get("/susanne/pe-buch/review").text
-    assert "chapter headings" in page and "1 sure" in page and "1 unsure" in page
-    assert "Wichtig ist dies" in page  # in the picks dialog
-    assert "Make the book" in page and "The whole book, line by line" in page
-    assert "Edit" in page
+    assert "chapter headings" in page and "sure | almost | unsure" in page
+    assert "Wichtig ist dies" in page  # in the inventory dialog
+    assert "Format" in page and "Full inventory" in page and "View" in page
     # switching profile queues profile + analyze
     res = client.post(
         "/susanne/pe-buch/profile",
@@ -251,7 +250,7 @@ def test_list_page_shows_input_and_both_outputs(client: TestClient, cfg: Config)
     _login(client)
     (d / "rounds" / "round-001" / "Element_Inventory.html").write_text("<html>inv</html>")
     start = client.get("/susanne").text
-    assert "New book" in start and "Upload" in start  # screen 1: the upload only
+    assert "New manuscript" in start and "Upload" in start  # screen 1: the upload only
     assert "Read the report" not in start
     page = client.get("/susanne/books").text
     assert "/susanne/pe-buch/original/v001-manuskript.docx" in page

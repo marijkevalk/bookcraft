@@ -3,118 +3,110 @@
 {% block head %}
 <style>
 .rows td { padding:8px 6px; vertical-align:middle; }
-.rows td.num { text-align:right; font-weight:750; width:48px; }
-.rows .sure { color:var(--ok); } .rows .almost { color:#24478f; } .rows .unsure { color:var(--warn); }
+.rows td.num { text-align:right; font-weight:750; width:48px; font-variant-numeric:tabular-nums; }
+.rows td.cert { font-variant-numeric:tabular-nums; white-space:nowrap; width:150px;
+                text-align:right; }
+.cert .s { color:var(--ok); } .cert .a { color:#24478f; } .cert .u { color:var(--warn); }
+.cert .sep { color:#c6cdd9; padding:0 4px; }
+.rows th { font-size:.78rem; color:var(--muted); font-weight:650; text-transform:uppercase;
+           letter-spacing:.05em; }
+.rows th.cert { text-align:right; }
 .rows button { margin:0; padding:5px 14px; font-size:.85rem; }
 .foot { display:flex; justify-content:space-between; align-items:center; gap:10px;
         flex-wrap:wrap; margin-top:14px; }
-.allrows { max-height:62vh; overflow:auto; }
+.allrows { max-height:60vh; overflow:auto; }
 .allrows td { padding:5px 6px; font-size:.9rem; }
 details.inline summary { cursor:pointer; color:var(--accent); font-size:.85rem; }
 </style>
 {% endblock %}
 {% block main %}
-<h1 style="margin:.4em 0 .5em">{{ name }} — check the analysis</h1>
+<h1 style="margin:.4em 0 .5em">{{ name }}</h1>
 
 <div class="card">
   <table class="rows">
+    <tr><th></th><th>Element</th><th class="cert">sure | almost | unsure</th><th></th></tr>
   {% for r in rows %}
     <tr>
       <td class="num">{{ r.n }}</td>
       <td>{{ r.label }}</td>
-      <td>
-        {% if r.sure %}<span class="sure">{{ r.sure }} sure</span>{% endif %}
-        {% if r.almost %}{% if r.sure %} · {% endif %}<span class="almost">{{ r.almost }} almost sure</span>{% endif %}
-        {% if r.unsure %}{% if r.sure or r.almost %} · {% endif %}<span class="unsure">{{ r.unsure }} unsure</span>{% endif %}
-      </td>
+      <td class="cert"><span class="s">{{ r.sure }}</span><span class="sep">|</span><span
+        class="a">{{ r.almost }}</span><span class="sep">|</span><span class="u">{{ r.unsure }}</span></td>
       <td style="width:76px">
-        {% if r.unsure and r.kinds %}
-        <button type="button" class="quiet" onclick="openPicks({{ r.kinds|tojson }})">Edit</button>
-        {% endif %}
+        <button type="button" class="quiet" onclick="openInv({{ r.label|tojson }})">View</button>
       </td>
     </tr>
   {% endfor %}
-    <tr><td class="num">{{ pages.low }}–{{ pages.high }}</td><td>pages (estimated)</td><td></td><td></td></tr>
   </table>
   <div class="foot">
-    <button type="button" class="quiet" style="margin:0"
-      onclick="document.getElementById('allelements').showModal()">The whole book, line by line</button>
+    <button type="button" class="quiet" style="margin:0" onclick="openInv(null)">Full inventory</button>
     <form method="post" action="/susanne/{{ name }}/run/format" style="margin:0">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="big" style="margin:0">Make the book →</button>
+      <button class="big" style="margin:0">Format →</button>
     </form>
   </div>
 </div>
 
-<dialog id="picks">
+<dialog id="allelements">
   <form method="post" action="/susanne/{{ name }}/answers">
-    <h2 style="margin-top:0">The unsure lines</h2>
-    <p class="muted">The safest choice was made for each; corrections are saved and used
-    when the book is made.</p>
+    <h2 style="margin-top:0" id="invtitle">Full inventory</h2>
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <table>
-    {% for q in questions %}
-      <tr data-kind="{{ q.kind }}"><td><b>{{ q.text }}</b><br><span class="muted">{{ q.reason }}</span></td>
-      <td style="width:160px"><select name="q:{{ q.key }}" data-text="{{ q.text }}"
-        aria-label="What is this line?">
-        {% for k in kinds %}<option value="{{ k }}"{% if k == q.kind %} selected{% endif %}>{{ k }}</option>{% endfor %}
-      </select></td></tr>
-    {% endfor %}
-    </table>
+    <div class="allrows">
+      <table>
+      {% for it in items %}
+        <tr data-element="{{ it.element }}">
+          <td style="width:140px">{{ it.element }}</td>
+          <td style="width:96px">
+            {% if it.sure in ("rule", "answered") %}<span class="tag ok">sure</span>
+            {% elif it.sure == "convention" %}<span class="tag info">almost sure</span>
+            {% else %}<span class="tag warn">unsure</span>{% endif %}
+          </td>
+          <td>
+            <details class="inline"><summary>show the line</summary>
+            <span class="muted">{{ it.text }}</span></details>
+            {% if it.reason %}<div class="muted" style="font-size:.82rem">{{ it.reason }}</div>{% endif %}
+          </td>
+          <td style="width:150px">
+            {% if it.sure == "uncertain" and it.key %}
+            <select name="q:{{ it.key }}" data-text="{{ it.text }}" aria-label="What is this line?">
+              {% for k in kinds %}<option value="{{ k }}"{% if (it.element == "body paragraph" and k == "text") or it.element.startswith(k) %} selected{% endif %}>{{ k }}</option>{% endfor %}
+            </select>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </table>
+    </div>
     <div class="actions">
       <button class="quiet" type="button" style="margin-top:8px" onclick="unnumberedToText()">
         Unnumbered picks → normal text</button>
       <button style="margin-top:8px">Save the corrections</button>
       <button class="quiet" type="button" style="margin-top:8px"
-        onclick="document.getElementById('picks').close()">Close</button>
+        onclick="document.getElementById('allelements').close()">Close</button>
     </div>
   </form>
   <form method="post" action="/susanne/{{ name }}/detection" style="border-top:1px solid var(--line);margin-top:14px;padding-top:6px">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label style="display:flex;align-items:center;gap:8px;font-weight:400">
       <input type="checkbox" name="numbered" style="margin:0"{% if numbered_only %} checked{% endif %}>
-      Every heading in this book carries a number — unnumbered bold lines stay normal text
+      Every heading in this manuscript carries a number — unnumbered bold lines stay normal text
     </label>
     <button class="quiet">Apply — analyse again</button>
   </form>
 </dialog>
 
-<dialog id="allelements">
-  <h2 style="margin-top:0">The whole book, line by line</h2>
-  <p class="muted">Every line with what the tool made of it, how sure it is, and why.
-  Blank lines are the tool's job and are left out.</p>
-  <div class="allrows">
-    <table>
-    {% for it in items %}
-      <tr>
-        <td style="width:150px">{{ it.element }}</td>
-        <td style="width:100px">
-          {% if it.sure in ("rule", "answered") %}<span class="tag ok">sure</span>
-          {% elif it.sure == "convention" %}<span class="tag info">almost sure</span>
-          {% else %}<span class="tag warn">unsure</span>{% endif %}
-        </td>
-        <td>
-          <details class="inline"><summary>show the line</summary>
-          <span class="muted">{{ it.text }}</span></details>
-          {% if it.reason %}<div class="muted" style="font-size:.82rem">{{ it.reason }}</div>{% endif %}
-        </td>
-      </tr>
-    {% endfor %}
-    </table>
-  </div>
-  <button class="quiet" type="button" onclick="document.getElementById('allelements').close()">Close</button>
-</dialog>
-
 <script>
-function openPicks(kinds) {
-  document.querySelectorAll("#picks tr[data-kind]").forEach(function (tr) {
-    tr.style.display = (!kinds.length || kinds.indexOf(tr.dataset.kind) >= 0) ? "" : "none";
+var LABELS = {{ labels_by_element|tojson }};
+function openInv(label) {
+  document.getElementById("invtitle").textContent = label ? label : "Full inventory";
+  document.querySelectorAll("#allelements tr[data-element]").forEach(function (tr) {
+    var el = tr.dataset.element;
+    tr.style.display = (!label || LABELS[el] === label) ? "" : "none";
   });
-  document.getElementById("picks").showModal();
+  document.getElementById("allelements").showModal();
 }
 function unnumberedToText() {
-  document.querySelectorAll("#picks select").forEach(function (s) {
-    if (!/^\d/.test(s.dataset.text || "")) s.value = "text";
+  document.querySelectorAll("#allelements select").forEach(function (s) {
+    if (s.offsetParent !== null && !/^\d/.test(s.dataset.text || "")) s.value = "text";
   });
 }
 </script>

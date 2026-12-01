@@ -9,7 +9,7 @@
 {% block main %}
 <div class="single">
 <form method="post" action="/susanne/new" enctype="multipart/form-data" class="card next">
-  <h2 style="margin-top:0">New book</h2>
+  <h2 style="margin-top:0">New manuscript</h2>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <label for="name">Short name</label>
   <input type="text" id="name" name="name" placeholder="e.g. pe-buch"
@@ -29,10 +29,8 @@
     {% for n in names %}<option value="{{ n }}"{% if n == last.get('answers_from') %} selected{% endif %}>{{ n }}</option>{% endfor %}
   </select>
   {% endif %}
-  <p class="muted">The text is never changed. Next: you see what the tool recognised,
-  before anything is formatted.</p>
-  <button class="big" style="width:100%">Upload — analyse the manuscript</button>
+  <button class="big" style="width:100%">Upload</button>
 </form>
-{% if names %}<p class="muted" style="text-align:center"><a href="/susanne/books">Your books →</a></p>{% endif %}
+{% if names %}<p class="muted" style="text-align:center"><a href="/susanne/books">Your manuscripts →</a></p>{% endif %}
 </div>
 {% endblock %}

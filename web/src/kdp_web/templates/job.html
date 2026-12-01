@@ -19,8 +19,9 @@ details.tech summary { cursor:pointer; color:var(--muted); font-size:.88rem; fon
   {% if job.status in ("queued", "running") %}
     <div class="spin" aria-hidden="true"></div>
     <h2 style="margin:0">{{ job.title }}</h2>
-    <p class="muted">{% if job.status == "queued" %}Waiting for another step to finish…
-    {% else %}Working on it — you move on automatically when it is done.{% endif %}</p>
+    {% set lp = job.link.split("/") %}
+    {% if lp|length > 2 and lp[1] == "susanne" %}<p class="muted">{{ lp[2] }}</p>{% endif %}
+    {% if job.status == "queued" %}<p class="muted">Waiting for another step to finish…</p>{% endif %}
   {% elif job.status == "done" %}
     <h2 style="margin:0">Done <span class="tag ok">done</span></h2>
     <p class="muted">One moment — <a href="{{ job.link }}">continue</a>.</p>

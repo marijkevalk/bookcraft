@@ -65,8 +65,12 @@ def classify(original: Path, st: Structure, layout: dict[str, Any]) -> list[dict
     plain = {h.idx: h for h in st.plain}
     out: list[dict[str, str]] = []
 
-    def add(element: str, text: str, sure: str = "rule", reason: str = "") -> None:
-        out.append({"element": element, "text": text[:90], "sure": sure, "reason": reason})
+    def add(
+        element: str, text: str, sure: str = "rule", reason: str = "", key: str = ""
+    ) -> None:
+        out.append(
+            {"element": element, "text": text[:90], "sure": sure, "reason": reason, "key": key}
+        )
 
     for idx, el in enumerate(children):
         if el.tag == qn("w:tbl"):
@@ -89,7 +93,7 @@ def classify(original: Path, st: Structure, layout: dict[str, Any]) -> list[dict
             continue
         h = heads.get(idx)
         if h is not None:
-            add("front title" if idx < first else KIND_LABEL[h.kind], text, h.how, h.reason)
+            add("front title" if idx < first else KIND_LABEL[h.kind], text, h.how, h.reason, h.key)
             continue
         if idx in caps:
             add("caption", text)
@@ -117,7 +121,7 @@ def classify(original: Path, st: Structure, layout: dict[str, Any]) -> list[dict
             continue
         hp = plain.get(idx)
         if hp is not None:
-            add("body paragraph", text, hp.how, hp.reason)
+            add("body paragraph", text, hp.how, hp.reason, hp.key)
         else:
             add("body paragraph", text)
     return out

@@ -2,8 +2,8 @@
 {% block title %}Books — KDP susanne{% endblock %}
 {% block main %}
 <p class="muted"><a href="/susanne">KDP susanne</a> /</p>
-<h1>Books</h1>
-<p><a class="btn quiet" href="/susanne">+ New book</a></p>
+<h1>Manuscripts</h1>
+<p><a class="btn quiet" href="/susanne">+ New manuscript</a></p>
 {% if not books %}<p class="muted">Nothing yet.</p>{% endif %}
 {% for b in books %}
 <div class="card book">
@@ -20,7 +20,7 @@
       <a class="btn" href="/susanne/{{ b.name }}/rounds/{{ b.formatted }}">Download the e-book</a>
       <a class="btn quiet" href="/susanne/{{ b.name }}/review">Review / new version</a>
     {% elif b.report %}
-      <a class="btn" href="/susanne/{{ b.name }}/review">Check it &amp; make the book</a>
+      <a class="btn" href="/susanne/{{ b.name }}/review">Check it &amp; format</a>
     {% endif %}
   </div>
   <details class="io-details" style="margin-top:10px">

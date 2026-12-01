@@ -253,9 +253,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
                 return back("/susanne", "No such book to take corrections from.")
             steps.append(susanne("adopt", "--name", slug, answers_from))
         steps.append(susanne("analyze", "--name", slug))
-        job = jobs.submit(
-            f"{slug}: new book — the analysis first", f"/susanne/{slug}/review", steps
-        )
+        job = jobs.submit("Analyzing the manuscript", f"/susanne/{slug}/review", steps)
         res = RedirectResponse(f"/jobs/{job}", status_code=303)
         res.set_cookie(
             "kdp_last",
@@ -378,7 +376,11 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         if book_dir(name) is None or step not in STEPS:
             return back("/susanne", "No such book or step.")
         where = f"/susanne/{name}/done" if step == "format" else f"/susanne/{name}"
-        job = jobs.submit(f"{name}: {STEPS[step]}", where, [susanne(step, "--name", name)])
+        title = {
+            "format": "Formatting the manuscript",
+            "analyze": "Analyzing the manuscript",
+        }.get(step, f"{name}: {STEPS[step]}")
+        job = jobs.submit(title, where, [susanne(step, "--name", name)])
         return RedirectResponse(f"/jobs/{job}", status_code=303)
 
     @app.get("/susanne/{name}/review", response_class=HTMLResponse)
@@ -423,8 +425,10 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             "typed contents line": ("typed contents lines", ()),
         }
         rows: dict[str, dict[str, Any]] = {}
+        labels_by_element = {el: label for el, (label, _k) in buckets.items()}
         for it in items:
             label, kinds = buckets.get(it["element"], (it["element"], ()))
+            labels_by_element.setdefault(it["element"], label)
             row = rows.setdefault(
                 label,
                 {"label": label, "kinds": list(kinds), "n": 0, "sure": 0, "almost": 0, "unsure": 0},
@@ -442,6 +446,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             "susanne_review.html",
             name=name,
             rows=list(rows.values()),
+            labels_by_element=labels_by_element,
             items=items,
             headings=a["structure"]["headings"],
             numbered_only=bool((overrides.get("detection") or {}).get("numbered_headings_only")),
@@ -469,7 +474,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         if book_dir(name) is None or profile not in PROFILES:
             return back("/susanne", "No such book or profile.")
         job = jobs.submit(
-            f"{name}: switch to {profile} and analyse again",
+            "Analyzing the manuscript",
             f"/susanne/{name}/review",
             [
                 susanne("profile", "--name", name, profile),
@@ -497,7 +502,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             return back("/susanne", "No such book.")
         value = "true" if numbered == "on" else "false"
         job = jobs.submit(
-            f"{name}: recognition changed — analyse again",
+            "Analyzing the manuscript",
             f"/susanne/{name}/review",
             [
                 susanne("set", "--name", name, "detection.numbered_headings_only", value),
@@ -529,7 +534,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         src = src.with_suffix(".docx")
         src.write_bytes(data)
         job = jobs.submit(
-            f"{name}: newer manuscript version — analyse again",
+            "Analyzing the manuscript",
             f"/susanne/{name}/review",
             [
                 susanne("add-version", str(src), "--name", name),

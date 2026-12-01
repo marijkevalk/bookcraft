@@ -7,8 +7,8 @@
 {% set step = 4 %}{% include "_steps.html" %}
 {% if b.formatted %}
 <div class="card next">
-  <h2 style="margin-top:0">The book is ready <span class="tag ok">done</span></h2>
-  <p class="muted">The complete book and the final report. The download name carries the
+  <h2 style="margin-top:0">The manuscript is formatted <span class="tag ok">done</span></h2>
+  <p class="muted">The complete formatted manuscript and the final report. The download name carries the
   date and time of this round.</p>
   <a class="btn big" style="width:100%;display:block" href="/susanne/{{ b.name }}/rounds/{{ b.formatted }}">Download the e-book</a>
   <p class="muted" style="margin-bottom:0">
@@ -18,12 +18,12 @@
 </div>
 <div class="actions" style="justify-content:center">
   <a class="btn quiet" href="/susanne/{{ b.name }}/review">New version / corrections</a>
-  <a class="btn quiet" href="/susanne">Another book</a>
-  <a class="btn quiet" href="/susanne/books">All books</a>
+  <a class="btn quiet" href="/susanne">Another manuscript</a>
+  <a class="btn quiet" href="/susanne/books">All manuscripts</a>
 </div>
 {% else %}
-<div class="card"><p class="muted" style="margin:0">The book is not made yet —
-<a href="/susanne/{{ b.name }}/review">check the analysis and make it</a>.</p></div>
+<div class="card"><p class="muted" style="margin:0">Not formatted yet —
+<a href="/susanne/{{ b.name }}/review">check the analysis and format it</a>.</p></div>
 {% endif %}
 </div>
 {% endblock %}
