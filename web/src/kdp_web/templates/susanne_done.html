@@ -1,13 +1,10 @@
 {% extends "base.html" %}
 {% block title %}{{ b.name }} — done — KDP susanne{% endblock %}
 {% block main %}
-<div style="max-width:560px;margin:0 auto">
-<p class="muted"><a href="/susanne">KDP susanne</a> /</p>
-<h1 style="margin-bottom:.1em">{{ b.name }}</h1>
-{% set step = 4 %}{% include "_steps.html" %}
+<div style="max-width:560px;margin:24px auto 0">
 {% if b.formatted %}
 <div class="card next">
-  <h2 style="margin-top:0">The manuscript is formatted <span class="tag ok">done</span></h2>
+  <h2 style="margin-top:0">{{ b.name }} is formatted <span class="tag ok">done</span></h2>
   <p class="muted">The complete formatted manuscript and the final report. The download name carries the
   date and time of this round.</p>
   <a class="btn big" style="width:100%;display:block" href="/susanne/{{ b.name }}/rounds/{{ b.formatted }}">Download the e-book</a>
