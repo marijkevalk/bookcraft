@@ -38,6 +38,9 @@ Read this first when picking the work back up.
 2. Her read-through of the fresh e-book; leftover oddities are picks to flip.
 3. Client (Susanne): body-text choice on the sample pages (Q14; now Marijke's A),
    table titles (Q25), the unnumbered caption (Q26), sharper images (Q27).
+   Answered 2026-12-02: no cut paragraphs (widow control, already on), tables on
+   one page when they fit (built), uniform table-row spacing (built), bold
+   lead-ins streamlined (blank removal does this) — nothing new to build.
 4. Later, noted in the PRD: per-element previews with live adjustment;
    interactive analysis when whole blocks are doubtful; I12 (romans as
    `sk_romans_profile` on this engine) after the second-book proof (I11).

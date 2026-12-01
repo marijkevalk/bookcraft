@@ -373,6 +373,7 @@ folder, `web/`, at the repo root (I6).
 - 2026-12-02 — **Attribution binding widened**: up to 160 characters (`quote.attribution_max_chars`), and a plain short line without a closing full stop directly under an all-italic quote binds as its attribution too.
 - 2026-12-02 — **Page-flow rules**: a caption never starts a page away from its image or table; a table without a caption still gets air before the following text; a one-line body paragraph (`body.keepnext_chars`, 80) is never the last thing on a page while the text continues (before a heading it may close the page).
 - 2026-12-02 — **An opsomming counts as one element** in the inventory (consecutive items group into one "list" entry with its item count); blank lines are the tool's job and left out of the listing.
+- 2026-12-02 — **Client answers on the alignment points** (via the status message): a paragraph's first line never sits alone at a page bottom → widow/orphan control, confirmed on in every style the book uses; tables on one page when they fit (built 2026-12-01), a too-tall table may break; table rows at the same spacing → the uniform cell margins already do this; bold lead-ins streamlined → manuscript blank lines go and the style spacing is the same everywhere. No new code needed; all three verified against the current output.
 
 ## Open questions
 
