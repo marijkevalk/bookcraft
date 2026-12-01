@@ -120,9 +120,7 @@ def analyze(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             html = render_html(result, out.name.replace("-", " "))
             (out / "report.html").write_text(html)
             items = inventory.classify(manuscript, st, layout)
-            (out / "Element_Inventory.json").write_text(
-                json.dumps(items, ensure_ascii=False)
-            )
+            (out / "Element_Inventory.json").write_text(json.dumps(items, ensure_ascii=False))
             inv = inventory.render_html(
                 items,
                 layout,
