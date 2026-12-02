@@ -700,9 +700,14 @@ def recommendations(a: dict[str, Any], results: list[Any]) -> list[dict[str, Any
     analysis's low-resolution images when the print check did not run."""
     out = []
     seen_dpi = False
+    caption_items: list[str] = []
     for r in results:
         if r.status == "failed" and r.id in MANUSCRIPT_CHECKS:
             seen_dpi = seen_dpi or r.id == "6.6"
+            if r.id == "7.1":
+                # merged below with uncaptioned tables: one numbering series
+                caption_items += list(r.items)[:8] or ([r.detail] if r.detail else [])
+                continue
             out.append(
                 {
                     "what": MANUSCRIPT_LABELS[r.id],
@@ -728,16 +733,18 @@ def recommendations(a: dict[str, Any], results: list[Any]) -> list[dict[str, Any
                 }
             )
     bare = [t for t in a.get("tables", []) if not t.get("caption") and not t.get("reference_list")]
-    if bare:
+    caption_items += [
+        f"table {t['n']} ({t['rows']} × {t['cols']}) — {t.get('where', '')}" for t in bare[:8]
+    ]
+    if caption_items:
+        # images and tables share one numbering series in this book, so a
+        # missing caption is one recommendation, whatever it hangs under
         out.append(
             {
-                "what": "Tables without a caption",
-                "advice": "Add a caption to each table; an uncaptioned table carries "
-                "no number and is absent from the lists at the back.",
-                "items": [
-                    f"table {t['n']} ({t['rows']} × {t['cols']}) — {t.get('where', '')}"
-                    for t in bare[:8]
-                ],
+                "what": "Missing captions",
+                "advice": "Add a caption; an image or table without one receives no "
+                "number in the series and is absent from the lists at the back.",
+                "items": caption_items[:8],
             }
         )
     return out
