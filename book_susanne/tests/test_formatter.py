@@ -295,8 +295,12 @@ def test_format_command(manuscript: Path, tmp_path: Path) -> None:
     ebook = Document(str(out / "Ebook_Formatted.docx"))
     assert ebook.styles["Normal"].font.size.pt == 10.5
     assert ebook.core_properties.identifier.endswith("|round-002|ebook")
-    xml = ebook.element.body.xml
-    assert "w:footerReference" not in xml and "mirrorMargins" not in ebook.settings.element.xml
+    # the e-book carries a bare page-number footer for the Word review
+    assert "mirrorMargins" not in ebook.settings.element.xml
+    sec = ebook.sections[-1]
+    assert not sec.footer.is_linked_to_previous
+    foot_xml = sec.footer.part.element.xml
+    assert "PAGE" in foot_xml
     # breaks survive only inside list items (the text stays under its bullet)
     for br in ebook.element.body.iter(qn("w:br")):
         if br.get(qn("w:type")) in (None, "textWrapping"):

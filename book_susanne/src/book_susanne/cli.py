@@ -696,7 +696,7 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             pages=built_e.toc_pages,
         )
         ebook_only = {
-            "4.4": "no page numbers in an e-book",
+            "4.4": "the e-reader numbers its own pages; the file carries numbers for the review",
             "11.13": "print only",
             **{f"11.{n}": "print only" for n in range(1, 13)},
             **{f"12.{n}": "print only — an e-book has no fixed pages" for n in range(1, 8)},

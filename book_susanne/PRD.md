@@ -383,6 +383,9 @@ folder, `web/`, at the repo root (I6).
 - 2026-12-02 — **Lists**: every item carries the same hanging indent (`list.indent_cm`), whatever the manuscript's numbering definitions did; a stray indent on the paragraph after a list is cleared.
 - 2026-12-02 — **Letters stand alone**: a letter block gets its own page (break before and after).
 - 2026-12-02 — **Figures and captions**: air above an image (`figure.before_pt`, 10 pt) and a small gap between image and caption (`figure.caption_gap_pt`, 4 pt); subheadings get 16 pt above (was 12); a lead-in line inside the sources ("Bücher über …:") reads at body size.
+- 2026-12-02 — **Page numbers in the e-book file**: a bare centred page number in the footer, for the Word review (e-readers drop footers on conversion); 13.1 allows exactly that and nothing more.
+- 2026-12-02 — **Tables span the text width** (columns keep their share), and the keep-together block now survives the cell-cleaning pass (it was silently lost — the smoothie table proved it).
+- 2026-12-02 — **List indent like the original, uniform**: every item at 1.27 cm with a 0.63 cm hanging bullet (`list.indent_cm` / `hanging_cm`); subheadings get 6 pt after (was 0).
 
 ## Open questions
 

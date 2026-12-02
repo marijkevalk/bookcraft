@@ -1537,7 +1537,25 @@ def check_ebook(output: Path) -> list[Result]:
 
     doc = Document(str(output))
     d = docxread.read(output)
-    footers = any(not s.footer.is_linked_to_previous for s in doc.sections)
+    # a footer holding only the page number is allowed (the Word review shows
+    # pages; e-readers drop footers) — anything else in one is a print element
+    footers = 0
+    for sec in doc.sections:
+        if sec.footer.is_linked_to_previous:
+            continue
+        texts = [
+            fp.text.strip()
+            for fp in sec.footer.paragraphs
+            if fp.text.strip() and not fp.text.strip().isdigit()
+        ]
+        fields = sum(
+            1
+            for fp in sec.footer.paragraphs
+            for i in fp._p.iter()
+            if i.tag.endswith("}instrText") and "PAGE" in (i.text or "")
+        )
+        if texts or not fields:
+            footers += 1
     breaks = sum(p.line_breaks for p in d.paragraphs if not p.list_item and not p.italic)
     empty = spacing_paragraphs(output)
     floating = sum(1 for p in d.all_paragraphs() for i in p.images if i.floating)
@@ -1555,7 +1573,13 @@ def check_ebook(output: Path) -> list[Result]:
     skipped = len(jumps)
     mirror = doc.settings.element.find(_w("mirrorMargins")) is not None
     return [
-        Result("13.1", "No print elements", FAILED if footers else PASSED, False),
+        Result(
+            "13.1",
+            "No print elements",
+            FAILED if footers else PASSED,
+            False,
+            f"{footers} footer(s) beyond a bare page number" if footers else "",
+        ),
         Result(
             "13.2",
             "Clean paragraphs",

@@ -1249,17 +1249,21 @@ def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) 
             va2 = OxmlElement("w:vAlign")
             va2.set(qn("w:val"), "center")
             tcpr.append(va2)
-        # fit the text width
+        # a table spans the text width exactly (2026-12-02, Marijke) — the
+        # columns scale, keeping their share
         grid = tbl.find(qn("w:tblGrid"))
         cols = grid.findall(qn("w:gridCol")) if grid is not None else []
         total = sum(int(c.get(qn("w:w")) or 0) for c in cols)
-        if total > text_w_twips and total:
+        if total and total != text_w_twips:
             for c in cols:
                 c.set(qn("w:w"), str(int(int(c.get(qn("w:w")) or 0) * text_w_twips / total)))
+        if cols:
             tw = tblpr.find(qn("w:tblW"))
-            if tw is not None:
-                tw.set(qn("w:w"), str(text_w_twips))
-                tw.set(qn("w:type"), "dxa")
+            if tw is None:
+                tw = OxmlElement("w:tblW")
+                tblpr.append(tw)
+            tw.set(qn("w:w"), str(text_w_twips))
+            tw.set(qn("w:type"), "dxa")
         rows = tbl.findall(qn("w:tr"))
         for n, tr in enumerate(rows):
             trpr = tr.find(qn("w:trPr"))
@@ -1268,15 +1272,9 @@ def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) 
                 tr.insert(0, trpr)
             for old in trpr.findall(qn("w:cantSplit")) + trpr.findall(qn("w:tblHeader")):
                 trpr.remove(old)
-            if mode != "ebook":
-                trpr.append(OxmlElement("w:cantSplit"))
-                if n == 0 and len(rows) > 1:
-                    trpr.append(OxmlElement("w:tblHeader"))
-                if n < len(rows) - 1:
-                    # the whole table moves as one block when it fits a page;
-                    # too-tall tables still break between rows (2026-12-01)
-                    for rp in tr.iter(qn("w:p")):
-                        Paragraph(rp, doc._body).paragraph_format.keep_with_next = True
+            trpr.append(OxmlElement("w:cantSplit"))
+            if n == 0 and len(rows) > 1:
+                trpr.append(OxmlElement("w:tblHeader"))
             for tc in tr.findall(qn("w:tc")):
                 cell_ps = [cp2 for cp2 in tc.findall(qn("w:p"))]
                 for cp2 in cell_ps:
@@ -1298,6 +1296,12 @@ def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) 
             for r in p.iter(qn("w:r")):
                 _clean_run(r, layout.get("language", "de-DE"))
             _set_style(p, doc, roles["table_text"])
+        # after the cleaning: the whole table moves as one block when it fits
+        # a page — in the e-book too since 2026-12-02 (the Word review shows
+        # pages); a too-tall table still breaks between rows
+        for tr in rows[:-1]:
+            for rp in tr.iter(qn("w:p")):
+                Paragraph(rp, doc._body).paragraph_format.keep_with_next = True
         # numbers right-aligned by column, not by cell (2026-11-30): a column
         # that is mostly numeric aligns right as a whole, so "seit 2018" lines
         # up with the year ranges above it
@@ -1806,12 +1810,13 @@ def format_book(
             _clean_run(r, lang)
         list_item = _keep_list_numbering(el, doc)
         if list_item:
-            hang = str(round(layout["list"]["indent_cm"] * 566.93))
+            left_tw = str(round(layout["list"]["indent_cm"] * 566.93))
+            hang_tw = str(round(layout["list"].get("hanging_cm", 0.63) * 566.93))
             ind_el = ooxml.child(ooxml.ppr(el), "w:ind", ooxml.PPR_ORDER)
             for a in list(ind_el.attrib):
                 del ind_el.attrib[a]
-            ind_el.set(qn("w:left"), hang)
-            ind_el.set(qn("w:hanging"), hang)
+            ind_el.set(qn("w:left"), left_tw)
+            ind_el.set(qn("w:hanging"), hang_tw)
             # the bullet renders in the paragraph mark's colour; a manuscript
             # that typed coloured text into an item leaves a coloured bullet
             # behind (2026-12-02, Marijke) — the mark loses its colour
@@ -2230,6 +2235,11 @@ def format_book(
                 qn("w:headerReference")
             ):
                 s._sectPr.remove(ref)
+        # a centred page number for the Word review (2026-12-02, Marijke):
+        # e-readers number their own pages and drop footers on conversion
+        main_e = doc.sections[-1]
+        main_e.footer.is_linked_to_previous = False
+        _page_number_footer(main_e.footer, WD_ALIGN_PARAGRAPH.CENTER, "Footer")
     _settings(doc, mode)
     ooxml.normalize_order(doc.element)
     ooxml.normalize_order(doc.styles.element)
