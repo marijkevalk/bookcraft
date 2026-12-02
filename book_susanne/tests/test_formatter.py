@@ -382,6 +382,36 @@ def test_list_spacing_rules(manuscript: Path, tmp_path: Path) -> None:
     assert after["Lang eins"] == body_after  # long items: paragraph distance
 
 
+def test_attribution_binds_after_ebook_split(manuscript: Path, tmp_path: Path) -> None:
+    # the author packs quote, attribution and the next body paragraph into ONE
+    # paragraph with line breaks (the "Anonymes Zitat" case, 2026-12-02):
+    # after the e-book split the attribution must bind to its quote
+    doc = Document(str(manuscript))
+    q = doc.add_paragraph()
+    for text, italic in (
+        ("„Ein Zitat über zwei Zeilen und kein", True),
+        ("\nEnde mit mehr Worten dahinter.“", True),
+        ("\nAnonymes Zitat aus einer Umfrage", True),
+        ("\n\nDanach geht der normale Text einfach weiter.", False),
+    ):
+        r = q.add_run(text)
+        r.italic = italic
+    src = tmp_path / "quote.docx"
+    doc.save(src)
+    layout = load_profile()
+    st = structure.detect(docxread.read(src), layout["labels"]["de"], ANSWERS)
+    out = tmp_path / "quote-out.docx"
+    formatter.format_book(src, out, st, layout, "ebook")
+    d2 = Document(str(out))
+    ps = [p for p in d2.paragraphs]
+    attr = next(i for i, p in enumerate(ps) if p.text.startswith("Anonymes Zitat"))
+    prev = ps[attr - 1]
+    assert prev.text.startswith("Ende mit mehr")
+    assert prev.paragraph_format.space_after is not None
+    assert prev.paragraph_format.space_after.pt == 0  # bound: no blank above the name
+    assert prev.paragraph_format.keep_with_next
+
+
 def test_element_inventory(manuscript: Path, tmp_path: Path) -> None:
     from book_susanne import inventory
 

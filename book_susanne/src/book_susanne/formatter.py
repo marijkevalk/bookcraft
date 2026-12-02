@@ -45,6 +45,7 @@ class FormatResult:
     headings: list[tuple[int, str]]  # (level, text) in the output, for the checker
     styled: set[str]  # paragraph texts whose look an agreed style sets
     removed_paragraphs: list[str]  # norm text, removed on purpose (typed TOC entries)
+    toc_depth: int = 2  # how deep the contents go — follows the typed contents
     caption_conflicts: list[str] = field(default_factory=list)  # 7.5
     captions_numbered: int = 0
     toc_entries: list[tuple[int, str, str]] = field(default_factory=list)  # level, text, bookmark
@@ -326,12 +327,14 @@ def setup_styles(
     )
     roles["spacer"] = "BS Gen Spacer"
     cap = layout["caption"]
+    fig_cfg = layout.get("figure", {})
     _para_style(
         doc,
         "Caption",
         normal.name,
         size=cap["size_pt"],
         font=font,
+        before=fig_cfg.get("caption_gap_pt", 0),
         after=8,
         line=None,
         align=WD_ALIGN_PARAGRAPH.LEFT,
@@ -368,7 +371,7 @@ def setup_styles(
         normal.name,
         size=size,
         font=font,
-        before=6,
+        before=fig_cfg.get("before_pt", 6),
         after=4,
         line=None,
         align=WD_ALIGN_PARAGRAPH.CENTER,
@@ -493,7 +496,7 @@ def setup_styles(
         hyphenate=False,
     )
     roles["gen_title"] = "BS Gen Register Title"
-    for lvl, indent in ((1, 0.0), (2, 0.5)):
+    for lvl, indent in ((1, 0.0), (2, 0.5), (3, 1.0)):
         st = _para_style(
             doc,
             f"toc {lvl}",
@@ -501,7 +504,7 @@ def setup_styles(
             size=size,
             font=font,
             bold=(lvl == 1),
-            after=2 if lvl == 2 else 4,
+            after=2 if lvl >= 2 else 4,
             before=4 if lvl == 1 else 0,
             line=None,
             align=WD_ALIGN_PARAGRAPH.LEFT,
@@ -1176,10 +1179,21 @@ def _ebook_paragraphs(doc: Any, changes: Counter[str], attr_max: int = 120) -> N
             # several breaks in a row: the next ones now open the new paragraph
             changes["0.14"] += _strip_edge_breaks(new)
             figure = new.find(f".//{qn('w:drawing')}") is not None and not _para_text(new).strip()
+            # judge the piece by its first line: the rest of the original
+            # paragraph (further breaks) still hangs behind it
+            first_line = norm(_para_text(new).split("\n")[0])
+            plain_attr = (
+                _is_italic_para(cur)
+                and 0 < len(first_line) <= attr_max
+                and not first_line.rstrip('\u201c\u201d"\u00bb\u00ab').endswith(
+                    (".", "!", "?", ":", "\u2026")
+                )
+            )
             if figure and any(st.name == "BS Figure" for st in doc.styles):
                 _set_style(new, doc, "BS Figure")
             elif not in_cell and (
                 _is_attribution(new, attr_max)
+                or plain_attr
                 or (
                     norm(_para_text(new))[:1].islower()
                     and not norm(_para_text(cur)).endswith(TERMINAL)
@@ -1263,6 +1277,14 @@ def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) 
                     # too-tall tables still break between rows (2026-12-01)
                     for rp in tr.iter(qn("w:p")):
                         Paragraph(rp, doc._body).paragraph_format.keep_with_next = True
+            for tc in tr.findall(qn("w:tc")):
+                cell_ps = [cp2 for cp2 in tc.findall(qn("w:p"))]
+                for cp2 in cell_ps:
+                    if len(cell_ps) > 1 and _is_empty(cp2):
+                        # an empty paragraph in a cell pushes the text off its
+                        # vertical centre (2026-12-02, Marijke)
+                        tc.remove(cp2)
+                        cell_ps.remove(cp2)
             if n == 0 and len(rows) > 1:
                 for r in tr.iter(qn("w:r")):
                     if r.find(qn("w:t")) is not None:
@@ -1488,6 +1510,9 @@ def _toc_paragraphs(
         tab_run.append(OxmlElement("w:tab"))
         holder.append(tab_run)
         holder.append(ooxml.run(str(pages.get(mark, "")) if mark else ""))
+        if n == len(entries) - 2:
+            # the last entry never sits alone on a page (2026-12-02, Marijke)
+            ooxml.child(ooxml.ppr(p), "w:keepNext", ooxml.PPR_ORDER)
         if n == len(entries) - 1:
             p.append(ooxml.fld_char("end"))
         out.append(p)
@@ -1538,6 +1563,28 @@ def format_book(
     toc = set(st.toc_entries)
     title_lines = set(st.title_lines)
     result = FormatResult(out, [], set(), [])
+    # the automatic contents goes as deep as the author's typed contents did:
+    # x.y.z entries there mean the third level belongs in it (2026-12-02)
+    typed_texts = [
+        norm(_para_text(children[i]))
+        for i in st.toc_entries
+        if i < len(children) and children[i].tag == qn("w:p")
+    ]
+    # match on the leading number and take the real heading's level, so a
+    # worded-differently entry still counts and a re-run (whose "typed"
+    # contents is our own generated one) stays at the same depth
+    _num = re.compile(r"^(\d+(?:\.\d+)*)")
+    level_by_number: dict[str, int] = {}
+    for h3 in st.headings:
+        m3 = _num.match(h3.text)
+        if m3:
+            level_by_number.setdefault(m3.group(1), h3.level)
+    result.toc_depth = 2
+    for t in typed_texts:
+        m3 = _num.match(t)
+        if m3 and m3.group(1).count(".") >= 2 and level_by_number.get(m3.group(1)) == 3:
+            result.toc_depth = 3
+            break
     sources_section = False
     source_words = {norm(w).lower().rstrip(":") for w in labels.get("sources", [])}
     chapter_no: str | None = None
@@ -1661,7 +1708,7 @@ def format_book(
                 if m and _number_to_tab(el):
                     _hanging(el, m.group(1), layout["subchapter"]["size_pt"])
                     result.number_tabs.add(text)
-            if level <= 2:
+            if level <= result.toc_depth:
                 mark = f"_Toc_bs_{bid}"
                 ooxml.bookmark(el, mark, bid)
                 bid += 1
@@ -1759,6 +1806,12 @@ def format_book(
             _clean_run(r, lang)
         list_item = _keep_list_numbering(el, doc)
         if list_item:
+            hang = str(round(layout["list"]["indent_cm"] * 566.93))
+            ind_el = ooxml.child(ooxml.ppr(el), "w:ind", ooxml.PPR_ORDER)
+            for a in list(ind_el.attrib):
+                del ind_el.attrib[a]
+            ind_el.set(qn("w:left"), hang)
+            ind_el.set(qn("w:hanging"), hang)
             # the bullet renders in the paragraph mark's colour; a manuscript
             # that typed coloured text into an item leaves a coloured bullet
             # behind (2026-12-02, Marijke) — the mark loses its colour
@@ -1769,7 +1822,13 @@ def format_book(
                     rpr_mark.remove(ce)
         _clean_paragraph(el, keep=("ind",))
         if sources_section and not list_item:
-            _set_style(el, doc, roles["sources"])
+            t_src = norm(_para_text(el))
+            if t_src.endswith(":") and len(t_src) <= 100:
+                # a lead-in line inside the sources ("Bücher über …:") reads
+                # at body size, not as a source entry (2026-12-02, Marijke)
+                _set_style(el, doc, roles["body"])
+            else:
+                _set_style(el, doc, roles["sources"])
         elif list_item or _style_name(el, doc) == "List Paragraph":
             _set_style(el, doc, roles["list"])
         else:
@@ -1859,6 +1918,13 @@ def format_book(
             _style_name(p, doc) == "List Paragraph"
             or (n > 0 and listish[n - 1] and _indented(p) and not _sentence_like(p))
         )
+        if n > 0 and listish[n - 1] and not listish[n] and _indented(p) and _sentence_like(p):
+            # and that stray indent itself goes: the paragraph after the list
+            # starts at the margin like every other paragraph (2026-12-02)
+            pr0 = p.find(qn("w:pPr"))
+            ind0 = pr0.find(qn("w:ind")) if pr0 is not None else None
+            if ind0 is not None:
+                pr0.remove(ind0)
 
     def _multiline(n: int) -> bool:
         p0 = body_ps0[n]
@@ -1912,6 +1978,14 @@ def format_book(
     def _finish_letter(block: list[Any], blanks: int) -> None:
         if blanks == 0 or len(block) < 4:
             return
+        # the letter is a set piece: its own page, nothing else on it
+        # (2026-12-02, Marijke)
+        Paragraph(block[0], doc._body).paragraph_format.page_break_before = True
+        after_el = block[-1].getnext()
+        while after_el is not None and after_el.tag == qn("w:p") and _is_empty(after_el):
+            after_el = after_el.getnext()
+        if after_el is not None and after_el.tag == qn("w:p"):
+            Paragraph(after_el, doc._body).paragraph_format.page_break_before = True
         for q in block[:-1]:
             fmt = Paragraph(q, doc._body).paragraph_format
             fmt.space_before = Pt(0)
@@ -2009,8 +2083,17 @@ def format_book(
     flow_children = list(doc.element.body.iterchildren())
     keep_chars = int(layout["body"].get("keepnext_chars", 80))
     body_role = roles["body"]
+    tbl_cfg = layout.get("table", {})
     for n, cp in enumerate(flow_children):
         if cp.tag == qn("w:tbl"):
+            # air above and below a table (2026-12-02, Marijke): the text
+            # before it gives way, and text after it (a caption keeps its own
+            # tuned gap) stands off
+            prev_t = flow_children[n - 1] if n else None
+            if prev_t is not None and prev_t.tag == qn("w:p") and not _is_empty(prev_t):
+                Paragraph(prev_t, doc._body).paragraph_format.space_after = Pt(
+                    tbl_cfg.get("before_pt", 10)
+                )
             nxt_t = flow_children[n + 1] if n + 1 < len(flow_children) else None
             if (
                 nxt_t is not None
@@ -2019,7 +2102,7 @@ def format_book(
                 and not _is_empty(nxt_t)
             ):
                 Paragraph(nxt_t, doc._body).paragraph_format.space_before = Pt(
-                    layout["caption"].get("after_table_pt", 6)
+                    tbl_cfg.get("text_after_pt", 10)
                 )
             continue
         if cp.tag != qn("w:p"):
@@ -2050,10 +2133,8 @@ def format_book(
 
     # table of contents (Q6–Q8): replaces the typed one, after its title;
     # page numbers also in the e-book since 2026-11-30 (Word fills them on opening)
-    toc_instr = 'TOC \\o "1-2" \\h \\z \\u'
-    entries = [
-        ("toc 1" if lvl == 1 else "toc 2", txt, mark) for lvl, txt, mark in result.toc_entries
-    ]
+    toc_instr = f'TOC \\o "1-{result.toc_depth}" \\h \\z \\u'
+    entries = [(f"toc {min(lvl, 3)}", txt, mark) for lvl, txt, mark in result.toc_entries]
     toc_ps = _toc_paragraphs(doc, toc_instr, entries, pages)
     if toc_anchor is None:
         # no typed table of contents: a generated title right before the book starts

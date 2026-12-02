@@ -1266,7 +1266,11 @@ def _style_size(doc: Any, name: str) -> float | None:
 
 
 def check_toc(
-    output: Path, expected: list[tuple[int, str]], ctx: Context, rendered: bool = True
+    output: Path,
+    expected: list[tuple[int, str]],
+    ctx: Context,
+    rendered: bool = True,
+    depth: int = 2,
 ) -> list[Result]:
     """4.1 entries equal the headings; 4.4 page numbers filled; 4.6 e-book links."""
     doc = docxread.read(output)
@@ -1281,16 +1285,16 @@ def check_toc(
             if len(parts) < 2 or not parts[1].strip().isdigit():
                 numbers_missing += 1  # not found in the rendering: no number, never a guess
                 unnumbered.append(norm(parts[0])[:70])
-        if name in ("toc 1", "toc 2"):
+        if name in ("toc 1", "toc 2", "toc 3"):
             text = p.text
             parts = text.rsplit("\t", 1)
             title = norm(parts[0])
             if ctx.mode != "ebook" and (len(parts) < 2 or not parts[1].strip().isdigit()):
                 numbers_missing += 1
                 unnumbered.append(title[:70])
-            entries.append((1 if name == "toc 1" else 2, title))
+            entries.append((int(name.split()[-1]), title))
             linked += 1 if p.hyperlinks else 0
-    want = [(lv, t) for lv, t in expected if lv <= 2]
+    want = [(lv, t) for lv, t in expected if lv <= depth]
     res = [
         Result(
             "4.1",

@@ -24,7 +24,7 @@ chapter: {size_pt: 18, bold: true, align: left, new_page: true, start_offset_pag
 subchapter: {size_pt: 14, bold: true, before_pt: 18, after_pt: 8, hanging_indent: true}
 subheading: {size_pt: 12, bold: true, before_pt: 12, after_pt: 0}
 caption: {size_pt: 9, label_bold: true, source_size_pt: 8, position: below, source_gap_pt: 2, after_table_pt: 6}
-table: {size_pt: 9, grid: all, header_bold: true, numbers: right_tabular, numeric_column_share: 0.6}
+table: {size_pt: 9, grid: all, header_bold: true, numbers: right_tabular, numeric_column_share: 0.6, before_pt: 10, text_after_pt: 10}
 # items sit at line distance, like lines in a paragraph; after the list the
 # normal paragraph distance returns (2026-11-30, Marijke)
 list: {bullet: "•", indent_cm: 0.5, between_pt: 0, after_pt: 8, multiline_chars: 100}

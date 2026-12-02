@@ -377,6 +377,12 @@ folder, `web/`, at the repo root (I6).
 - 2026-12-02 — **List-item spacing stays 8 pt**: the client's annotation asked for 6 pt between the numbered fundraising steps; Marijke keeps the book's one uniform paragraph distance (body `after_pt`, 8 pt) — consistency over a one-off value.
 - 2026-12-02 — **Q14 decided — body text 11 pt / 16 pt** (variant A): the client asked for "a little bit more space between the lines in the normal text", which confirms Marijke's provisional pick; `susanne_pe_profile` carries it as its base (default_profile stays 10.5 / 14).
 - 2026-12-02 — **More air around subchapter headings** (client: "between the chapter more space", on 6.2): `susanne_pe_profile` subchapter spacing goes from 18/8 pt to 24/10 pt (before/after). The reviewed book also confirmed the body-text wish was against 10.5/14, so variant A (11/16) is a real increase.
+- 2026-12-02 — **Contents follows the typed depth**: the automatic table of contents goes as deep as the author's typed one — x.y.z entries there (matched on the leading number against the real heading levels, so differing wording and re-runs stay stable) pull in level 3, with a `toc 3` style; the last entry never sits alone on a page.
+- 2026-12-02 — **Attribution binds in the split path too** (critical, the "Anonymes Zitat" case): when the author packs quote, name and the next paragraph into one paragraph with line breaks, the e-book split now judges each piece by its first line and binds a short unterminated line under an italic quote.
+- 2026-12-02 — **Tables**: keep together in the e-book as well (the Word review shows pages); air above and below a table (`table.before_pt` / `text_after_pt`, 10 pt); empty paragraphs inside cells go, so the vertical centre is true.
+- 2026-12-02 — **Lists**: every item carries the same hanging indent (`list.indent_cm`), whatever the manuscript's numbering definitions did; a stray indent on the paragraph after a list is cleared.
+- 2026-12-02 — **Letters stand alone**: a letter block gets its own page (break before and after).
+- 2026-12-02 — **Figures and captions**: air above an image (`figure.before_pt`, 10 pt) and a small gap between image and caption (`figure.caption_gap_pt`, 4 pt); subheadings get 16 pt above (was 12); a lead-in line inside the sources ("Bücher über …:") reads at body size.
 
 ## Open questions
 

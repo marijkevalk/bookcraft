@@ -114,7 +114,7 @@ def _common(
     """Checks that run the same way on every output."""
     orig_doc, out_doc = docxread.read(manuscript), docxread.read(out)
     results = checker.run(manuscript, out, ctx, res.headings, res.styled)
-    results += checker.check_toc(out, res.headings, ctx, rendered)
+    results += checker.check_toc(out, res.headings, ctx, rendered, depth=res.toc_depth)
     results += [
         checks_more.check_fields(manuscript, out),
         checks_more.check_marks(manuscript, out),
