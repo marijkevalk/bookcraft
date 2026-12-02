@@ -206,6 +206,8 @@ class Context:
     number_tabs: set[str] = field(default_factory=set)
     # headings whose trailing colon was removed on purpose (0.21): norm original text
     colon_headings: set[str] = field(default_factory=set)
+    # attribution lines the e-book split out of their quote list item
+    attr_tails: set[str] = field(default_factory=set)
 
 
 # --------------------------------------------------------------------------- #
@@ -329,6 +331,19 @@ def _paras(stream: list[StreamPara], ctx: Context, original: bool) -> list[str]:
             t = t.rstrip().rstrip(":")  # the heading's trailing colon was removed (0.21)
         if ctx.mode == "ebook" and original and not p.list_item and not p.italic:
             out.extend(x for x in t.split("\n") if x.strip())
+        elif (
+            ctx.mode == "ebook"
+            and original
+            and p.list_item
+            and "\n" in t
+            and norm(t.rsplit("\n", 1)[1]) in ctx.attr_tails
+        ):
+            # the attribution tail stepped out of the item (2026-12-02)
+            head, tail = t.rsplit("\n", 1)
+            if head.strip():
+                out.append(head)
+            if tail.strip():
+                out.append(tail)
         elif not original and out and split_source(p.style) and ctx.mode != "ebook":
             out[-1] = f"{out[-1]}\n{t}"  # a caption's source: the original's line break (0.16)
         elif t.strip():

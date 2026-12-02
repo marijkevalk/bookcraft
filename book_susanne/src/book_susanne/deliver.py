@@ -259,6 +259,7 @@ def ebook_checks(
         removed_links=removed_links,
         swapped_images=res.swapped,
         colon_headings=res.colon_headings,
+        attr_tails=res.attr_tails,
     )
     results = _common(manuscript, out, res, a, layout, ctx, rendered=True)
     again = work / "_again_ebook.docx"

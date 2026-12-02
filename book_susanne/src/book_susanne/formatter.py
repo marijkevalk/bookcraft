@@ -57,6 +57,7 @@ class FormatResult:
     list_titles: list[str] = field(default_factory=list)  # lists of figures/tables at the back
     changes: Counter[str] = field(default_factory=Counter)  # allowed change id → count (PRD 0.x)
     colon_headings: set[str] = field(default_factory=set)  # norm original text, ":" stripped (0.21)
+    attr_tails: set[str] = field(default_factory=set)  # attribution lines split out of list items
 
 
 # --------------------------------------------------------------------------- #
@@ -1226,6 +1227,7 @@ def _ebook_paragraphs(
     attr_max: int = 120,
     lead_style: str | None = None,
     body_style: str | None = None,
+    attr_tails: set[str] | None = None,
 ) -> None:
     """E-book: every manual line break becomes a paragraph break (0.5) — headings
     excepted (a split heading would be two headings; 13.2 reports one)."""
@@ -1243,6 +1245,8 @@ def _ebook_paragraphs(
             # (the Marc Thiery source); _multiline ignored this break, so the
             # list spacing matches on a re-run.
             tail_p = _split_attr_tail_of_item(p, doc, attr_max, changes)
+            if tail_p is not None and attr_tails is not None:
+                attr_tails.add(norm(_para_text(tail_p)))
             if tail_p is not None and body_style is not None:
                 _set_style(tail_p, doc, body_style)
                 sp0 = ooxml.child(ooxml.ppr(p), "w:spacing", ooxml.PPR_ORDER)
@@ -2376,7 +2380,9 @@ def format_book(
     result.changes["0.10"] = len(result.swapped)
     result.styled |= _tables(doc, roles, layout, mode)
     if ebook:
-        _ebook_paragraphs(doc, result.changes, attr_max, roles["lead_in"], roles["body"])
+        _ebook_paragraphs(
+            doc, result.changes, attr_max, roles["lead_in"], roles["body"], result.attr_tails
+        )
     _fit_images(doc, layout, mode)
 
     # page-flow rules, after every split and style is final (2026-12-02,
