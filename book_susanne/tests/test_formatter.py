@@ -422,6 +422,7 @@ def test_lead_ins_are_recognised_and_spaced(manuscript: Path, tmp_path: Path) ->
         "Was ist ein Hebel?",
         "Die Vorteile für den Anleger:",
         "Beispiel: Lego-Set",
+        "Was wird konkret vorbereitet? Die Firma durchleuchtet sich selbst!",
         "Dieser Satz ist nur betont.",
     ):
         q = doc.add_paragraph()
@@ -437,6 +438,7 @@ def test_lead_ins_are_recognised_and_spaced(manuscript: Path, tmp_path: Path) ->
     assert "Was ist ein Hebel?" in texts
     assert "Die Vorteile für den Anleger:" in texts
     assert "Beispiel: Lego-Set" in texts
+    assert "Was wird konkret vorbereitet? Die Firma durchleuchtet sich selbst!" in texts
     assert "Dieser Satz ist nur betont." not in texts  # emphasised sentence stays text
     out = tmp_path / "leads-out.docx"
     formatter.format_book(src, out, st, layout, "ebook")
