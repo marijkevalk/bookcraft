@@ -244,10 +244,14 @@ def _is_lead_in(p: Para, b: float, t: str) -> bool:
         return False
     if "=" in t:
         return False
+    if "?" in t:
+        # a question announces a section, even with an answer behind it
+        # ("Was wird konkret vorbereitet? Die Firma durchleuchtet sich selbst!")
+        return len(t) <= 160
     end = t.rstrip('\u201c\u201d"\u00bb\u00ab')[-1:]
     if end in ".!\u2026":
         return False
-    if end in "?:":
+    if end == ":":
         return len(t) <= 160
     return len(t) <= 80
 
