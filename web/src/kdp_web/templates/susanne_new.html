@@ -16,21 +16,7 @@
          value="{{ last.get('name', '') }}" required>
   <label for="manuscript">Manuscript (.docx)</label>
   <input type="file" id="manuscript" name="manuscript" accept=".docx" required>
-  <label for="profile">Layout profile</label>
-  <select id="profile" name="profile">
-    {% for p in ("susanne_pe_profile", "default_profile") %}
-    <option value="{{ p }}"{% if p == last.get('profile', 'susanne_pe_profile') %} selected{% endif %}>{{ p }}</option>
-    {% endfor %}
-  </select>
-  {% if names %}
-  <label for="answers_from">Corrections of … (optional)</label>
-  <select id="answers_from" name="answers_from">
-    <option value="">— none —</option>
-    {% for n in names %}<option value="{{ n }}"{% if n == last.get('answers_from') %} selected{% endif %}>{{ n }}</option>{% endfor %}
-  </select>
-  {% endif %}
   <button class="big" style="width:100%">Upload</button>
 </form>
-{% if names %}<p class="muted" style="text-align:center"><a href="/susanne/books">Your manuscripts →</a></p>{% endif %}
 </div>
 {% endblock %}
