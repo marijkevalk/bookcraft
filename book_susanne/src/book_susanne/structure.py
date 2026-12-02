@@ -235,26 +235,17 @@ def _classify(p: Para, b: float, front: bool, numbered_only: bool = False) -> tu
 
 
 def lead_in_text(t: str, bold: bool) -> bool:
-    """The text rules of a tussenkopje (2026-12-02, Marijke), shared with the
-    e-book splitter. Tussenkopjes are BOLD - a plain sentence that happens to
-    end in a colon (a quote introduction) is body text. The one unbolded
-    exception is the unmistakable label pattern ("Risiko 1: ...")."""
-    if not t or "=" in t:
+    """The FIRST tussenkopje rule (2026-12-02, restored on Marijke's call): a
+    bold one-liner judged by its ending - a question, a colon or no
+    punctuation announces a section; a full stop, an exclamation or a formula
+    is an emphasised sentence and stays text."""
+    if not t or not bold or "=" in t:
         return False
-    if re.match(r"[A-Z\u00c4\u00d6\u00dc][\w-]* \d+:", t):
-        # a labelled kopje ("Risiko 1: ...") whatever its ending
-        return len(t) <= 160
-    if not bold:
-        return False
-    if "?" in t:
-        # a question announces a section, even with an answer behind it
-        return len(t) <= 160
     end = t.rstrip('\u201c\u201d"\u00bb\u00ab')[-1:]
-    if end == ":" and not t[:1].isdigit():
-        # a bold colon line is a kopje - also the long Universitaeten intros
-        return len(t) <= 160
     if end in ".!\u2026":
         return False
+    if end in "?:":
+        return len(t) <= 160
     return len(t) <= 80
 
 
