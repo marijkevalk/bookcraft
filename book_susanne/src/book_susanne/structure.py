@@ -235,13 +235,17 @@ def _classify(p: Para, b: float, front: bool, numbered_only: bool = False) -> tu
 
 
 def lead_in_text(t: str, bold: bool) -> bool:
-    """The FIRST tussenkopje rule (2026-12-02, restored on Marijke's call): a
-    bold one-liner judged by its ending - a question, a colon or no
-    punctuation announces a section; a full stop, an exclamation or a formula
-    is an emphasised sentence and stays text."""
-    if not t or not bold or "=" in t:
+    """A tussenkopje (2026-12-02, Marijke): a bold one-liner judged by its
+    ending - a question, a colon or no punctuation announces a section; a full
+    stop, an exclamation or a formula stays text. An UNBOLDED line counts only
+    as a short fragment (at most six words) ending in a colon or question mark
+    ("Hier ein Beispiel:"), never as a full sentence ("... erklaert Julia
+    Bernhardt:")."""
+    if not t or "=" in t:
         return False
     end = t.rstrip('\u201c\u201d"\u00bb\u00ab')[-1:]
+    if not bold:
+        return end in "?:" and not t[:1].isdigit() and len(t.split()) <= 6 and len(t) <= 60
     if end in ".!\u2026":
         return False
     if end in "?:":

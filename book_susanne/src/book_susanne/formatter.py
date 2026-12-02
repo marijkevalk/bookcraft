@@ -1489,13 +1489,17 @@ def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) 
                     numeric.setdefault(ci, []).append(bool(_NUMERIC_CELL.match(cell)))
         share = layout["table"].get("numeric_column_share", 0.6)
         numeric_cols = {ci for ci, v in numeric.items() if sum(v) >= len(v) * share}
-        for tr in body_rows:
+        for tr in rows:
+            first = tr is rows[0] and len(rows) > 1
             for ci, tc in enumerate(tr.findall(qn("w:tc"))):
-                if ci in numeric_cols:
-                    for p in tc.iter(qn("w:p")):
-                        Paragraph(
-                            p, doc._body
-                        ).paragraph_format.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+                if ci not in numeric_cols:
+                    continue
+                cell = "".join(t.text or "" for t in tc.iter(qn("w:t"))).strip()
+                if first and not _NUMERIC_CELL.match(cell):
+                    continue  # a real header title stays left; a headerless
+                    # table's first value lines up with its column (2026-12-02)
+                for p in tc.iter(qn("w:p")):
+                    Paragraph(p, doc._body).paragraph_format.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     return header_texts
 
 

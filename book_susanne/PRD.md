@@ -395,6 +395,8 @@ folder, `web/`, at the repo root (I6).
 - 2026-12-02 — **Table width v3**: full text width with the manuscript's column proportions; a numeric column first claims the width its longest value needs (the € amounts stay on one line); fixed layout with matching cell widths, so nothing runs past the right margin (8.1 keeps its old balance, the smoothie amounts fit).
 - 2026-12-02 — **Correction: colon lines up to 160 chars are lead-ins after all**, the Universitäten intros included — Marijke's final call reverses the length split of the same evening.
 - 2026-12-02 — **Tussenkopjes are bold** (final): a plain sentence ending in a colon (a quote introduction: "… erklärt Julia Bernhardt:") is body text; only the unmistakable label pattern ("Risiko 1: …") counts unbolded. 38 lead-ins in pe-buch; this also restored full re-run reproducibility (14.4 passes on the real book).
+- 2026-12-02 — **Tussenkopje rule, settled**: the first rule restored (bold one-liner; ?/: up to 160, bare up to 80; ./!/= stay text) plus one addition: an unbolded SHORT fragment (≤ 6 words, ≤ 60 chars) ending in : or ? ("Hier ein Beispiel:", "Beispiel ohne/mit Leverage-Effekt:") counts too — a full sentence ending in a colon (a quote introduction) never does. 45 lead-ins in pe-buch.
+- 2026-12-02 — **Headerless tables align their first value**: the first row's cell in a numeric column is right-aligned when it is itself numeric (the smoothie 50.000 €); a real header title stays left.
 
 ## Open questions
 
