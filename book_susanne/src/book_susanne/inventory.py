@@ -33,6 +33,7 @@ ORDER = [
     "part title",
     "subchapter title",
     "subheading",
+    "lead-in",
     "body paragraph",
     "list",
     "quote",
@@ -64,6 +65,7 @@ def classify(original: Path, st: Structure, layout: dict[str, Any]) -> list[dict
     first = st.first_chapter if st.first_chapter is not None else 0
     attr_max = int(layout.get("quote", {}).get("attribution_max_chars", 120))
     plain = {h.idx: h for h in st.plain}
+    lead_idx = set(getattr(st, "lead_ins", []))
     # a letter is an italic block of 4+ lines with its own blank lines — the
     # same rule the formatter's letter pass uses (2026-12-02, Marijke)
     letter_idx: set[int] = set()
@@ -136,6 +138,9 @@ def classify(original: Path, st: Structure, layout: dict[str, Any]) -> list[dict
         if _is_italic_para(el):
             add("letter line" if idx in letter_idx else "quote line", text, "convention")
             continue
+        if idx in lead_idx:
+            add("lead-in", text)
+            continue
         hp = plain.get(idx)
         if hp is not None:
             add("body paragraph", text, hp.how, hp.reason, hp.key)
@@ -203,6 +208,10 @@ def settings_lines(layout: dict[str, Any]) -> dict[str, str]:
             "paragraph before gives up its space), hanging number indent"
         ),
         "subheading": f"{subh['size_pt']:g} pt bold, {subh['before_pt']:g} pt above (exactly)",
+        "lead-in": (
+            f"body size, stays bold; {layout.get('lead_in', {}).get('before_pt', 12):g} pt "
+            "above, bound to its section; not in the contents"
+        ),
         "body paragraph": (
             f"{body['size_pt']:g} pt, {body['line_pt']:g} pt line to line, {body['align']} "
             f"(e-book ragged right), {body['after_pt']:g} pt after; broken sentences rejoin"
@@ -249,6 +258,7 @@ def recognition_lines() -> dict[str, str]:
         "part title": "unnumbered large bold after the contents",
         "subchapter title": "“N.N(.N)” + bold or size",
         "subheading": "short bold title-like line (a sentence-like line stays text)",
+        "lead-in": "bold one-liner ending in ?, : or nothing (a full stop or ! stays text)",
         "body paragraph": "everything else",
         "list": "consecutive lines with Word numbering or a List style",
         "list follow-up line": "indented line directly after an item",

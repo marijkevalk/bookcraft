@@ -410,6 +410,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             "part title": ("chapter headings", ("part",)),
             "subchapter title": ("subchapter headings", ("subchapter",)),
             "subheading": ("subsub headings", ("subheading",)),
+            "lead-in": ("lead-ins (tussenkopjes)", ()),
             "body paragraph": ("paragraphs", ("text",)),
             "list": ("lists", ()),
             "list item": ("list items", ()),

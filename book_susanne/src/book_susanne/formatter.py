@@ -335,7 +335,7 @@ def setup_styles(
         size=cap["size_pt"],
         font=font,
         before=fig_cfg.get("caption_gap_pt", 0),
-        after=8,
+        after=cap.get("after_pt", 8),
         line=None,
         align=WD_ALIGN_PARAGRAPH.LEFT,
         hyphenate=False,
@@ -372,12 +372,26 @@ def setup_styles(
         size=size,
         font=font,
         before=fig_cfg.get("before_pt", 6),
-        after=4,
+        after=fig_cfg.get("after_pt", 4),
         line=None,
         align=WD_ALIGN_PARAGRAPH.CENTER,
         keep_next=True,
     )
     roles["figure"] = "BS Figure"
+    lead = layout.get("lead_in", {})
+    _para_style(
+        doc,
+        "BS Lead-in",
+        normal.name,
+        size=size,
+        font=font,
+        before=lead.get("before_pt", 12),
+        after=layout["body"]["after_pt"],
+        line=layout["body"]["line_pt"],
+        exact=True,
+        keep_next=True,
+    )
+    roles["lead_in"] = "BS Lead-in"
     tab = layout["table"]
     _para_style(
         doc,
@@ -1565,6 +1579,7 @@ def format_book(
     first = st.first_chapter if st.first_chapter is not None else 0
     attr_max = int(layout.get("quote", {}).get("attribution_max_chars", 120))
     toc = set(st.toc_entries)
+    lead_idx = set(st.lead_ins)
     title_lines = set(st.title_lines)
     result = FormatResult(out, [], set(), [])
     # the automatic contents goes as deep as the author's typed contents did:
@@ -1826,6 +1841,11 @@ def format_book(
                 for ce in rpr_mark.findall(qn("w:color")):
                     rpr_mark.remove(ce)
         _clean_paragraph(el, keep=("ind",))
+        if idx in lead_idx:
+            # a bold one-line tussenkopje: air above, bound to its section
+            _set_style(el, doc, roles["lead_in"])
+            prev_quote = None
+            continue
         if sources_section and not list_item:
             t_src = norm(_para_text(el))
             if t_src.endswith(":") and len(t_src) <= 100:

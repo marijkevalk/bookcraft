@@ -66,6 +66,7 @@ class Structure:
     first_chapter: int | None = None
     source_lines: list[int] = field(default_factory=list)
     plain: list[Heading] = field(default_factory=list)  # uncertain lines kept as text
+    lead_ins: list[int] = field(default_factory=list)  # bold one-line tussenkopjes
 
     @property
     def uncertain(self) -> list[Heading]:
@@ -233,6 +234,24 @@ def _classify(p: Para, b: float, front: bool, numbered_only: bool = False) -> tu
     return "text", "rule", ""
 
 
+def _is_lead_in(p: Para, b: float, t: str) -> bool:
+    """A bold one-line tussenkopje (2026-12-02, Marijke): judged by its ending
+    — a question, a colon or no punctuation announces a section; a full stop,
+    an exclamation or a formula is an emphasised sentence and stays text."""
+    if not p.bold or p.italic or p.list_item or p.in_table or not t:
+        return False
+    if "\n" in p.text.strip() or p.size > b * 1.2:
+        return False
+    if "=" in t:
+        return False
+    end = t.rstrip('\u201c\u201d"\u00bb\u00ab')[-1:]
+    if end in ".!\u2026":
+        return False
+    if end in "?:":
+        return len(t) <= 160
+    return len(t) <= 80
+
+
 def _is_source_line(t: str, labels: dict[str, Any], p: Para, body: float) -> bool:
     """The line right under a caption that names a source ("… Quelle: …") or is
     set smaller than the body text ("Eigene Darstellung", 8 pt)."""
@@ -315,7 +334,10 @@ def detect(
         if key in answers and answers[key] in KINDS:
             kind, how, reason = answers[key], "answered", ""
         if kind == "text":
-            if how == "uncertain":
+            if not front and how != "answered" and _is_lead_in(p, b, t):
+                # positively recognised: a tussenkopje, not a pick
+                st.lead_ins.append(p.idx)
+            elif how == "uncertain":
                 # kept as text, but listed with the tool's picks so a wrong
                 # call can still be corrected
                 st.plain.append(Heading(p.idx, t, kind, how, reason, key, p.size, p.bold))

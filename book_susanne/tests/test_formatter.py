@@ -416,6 +416,37 @@ def test_attribution_binds_after_ebook_split(manuscript: Path, tmp_path: Path) -
     assert prev.paragraph_format.keep_with_next
 
 
+def test_lead_ins_are_recognised_and_spaced(manuscript: Path, tmp_path: Path) -> None:
+    doc = Document(str(manuscript))
+    for t in (
+        "Was ist ein Hebel?",
+        "Die Vorteile für den Anleger:",
+        "Beispiel: Lego-Set",
+        "Dieser Satz ist nur betont.",
+    ):
+        q = doc.add_paragraph()
+        q.add_run(t).bold = True
+        doc.add_paragraph("Gewone tekst eronder met voldoende woorden om door te lopen.")
+    src = tmp_path / "leads.docx"
+    doc.save(src)
+    layout = load_profile()
+    st = structure.detect(
+        docxread.read(src), layout["labels"]["de"], ANSWERS, {"numbered_headings_only": True}
+    )
+    texts = {next(p.text for p in docxread.read(src).paragraphs if p.idx == i) for i in st.lead_ins}
+    assert "Was ist ein Hebel?" in texts
+    assert "Die Vorteile für den Anleger:" in texts
+    assert "Beispiel: Lego-Set" in texts
+    assert "Dieser Satz ist nur betont." not in texts  # emphasised sentence stays text
+    out = tmp_path / "leads-out.docx"
+    formatter.format_book(src, out, st, layout, "ebook")
+    d2 = Document(str(out))
+    hebel = next(p for p in d2.paragraphs if p.text == "Was ist ein Hebel?")
+    assert hebel.style.name == "BS Lead-in"
+    assert d2.styles["BS Lead-in"].paragraph_format.space_before.pt == 12
+    assert d2.styles["BS Lead-in"].paragraph_format.keep_with_next
+
+
 def test_element_inventory(manuscript: Path, tmp_path: Path) -> None:
     from book_susanne import inventory
 

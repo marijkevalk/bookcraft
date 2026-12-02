@@ -386,6 +386,8 @@ folder, `web/`, at the repo root (I6).
 - 2026-12-02 — **Page numbers in the e-book file**: a bare centred page number in the footer, for the Word review (e-readers drop footers on conversion); 13.1 allows exactly that and nothing more.
 - 2026-12-02 — **Tables span the text width** (columns keep their share), and the keep-together block now survives the cell-cleaning pass (it was silently lost — the smoothie table proved it).
 - 2026-12-02 — **List indent like the original, uniform**: every item at 1.27 cm with a 0.63 cm hanging bullet (`list.indent_cm` / `hanging_cm`); subheadings get 6 pt after (was 0).
+- 2026-12-02 — **New element: lead-in (tussenkopje)**: a bold one-liner at body size whose ending announces a section — a question, a colon (≤160 chars) or no punctuation (≤80) — becomes a positively recognised element (36 in pe-buch, picks dropped from ~45 to 9): stays bold at body size, 12 pt above (`lead_in.before_pt`), bound to its section, not in the contents. A full stop, an exclamation or a formula stays an emphasised sentence. An answered line is never overridden.
+- 2026-12-02 — **More air around images**: `figure.before_pt` 14 (was 10), `figure.after_pt` 8, caption `after_pt` 12 — an image block now clearly stands off from the text on both sides.
 
 ## Open questions
 
