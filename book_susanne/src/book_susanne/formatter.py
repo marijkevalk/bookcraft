@@ -1176,8 +1176,56 @@ def _all_text_runs_bold(p: Any) -> bool:
     )
 
 
+def _split_tail(p: Any, doc: Any) -> Any | None:
+    """Move everything after the paragraph's LAST line break into a fresh
+    paragraph that follows it; the break itself goes. Returns the new
+    paragraph, or None when there is no break."""
+    brs = [
+        b
+        for b in p.iter(qn("w:br"))
+        if b.get(qn("w:type")) in (None, "textWrapping") and b.getparent().getparent() is p
+    ]
+    if not brs:
+        return None
+    br = brs[-1]
+    run = br.getparent()
+    new_p = OxmlElement("w:p")
+    rpr = run.find(qn("w:rPr"))
+    after = []
+    seen = False
+    for child in list(run):
+        if child is br:
+            seen = True
+            continue
+        if seen:
+            after.append(child)
+    if after:
+        nr = OxmlElement("w:r")
+        if rpr is not None:
+            nr.append(copy.deepcopy(rpr))
+        for c in after:
+            run.remove(c)
+            nr.append(c)
+        new_p.append(nr)
+    run.remove(br)
+    started = False
+    for child in list(p):
+        if child is run:
+            started = True
+            continue
+        if started and child.tag != qn("w:pPr"):
+            p.remove(child)
+            new_p.append(child)
+    p.addnext(new_p)
+    return new_p
+
+
 def _ebook_paragraphs(
-    doc: Any, changes: Counter[str], attr_max: int = 120, lead_style: str | None = None
+    doc: Any,
+    changes: Counter[str],
+    attr_max: int = 120,
+    lead_style: str | None = None,
+    body_style: str | None = None,
 ) -> None:
     """E-book: every manual line break becomes a paragraph break (0.5) — headings
     excepted (a split heading would be two headings; 13.2 reports one)."""
@@ -1190,7 +1238,16 @@ def _ebook_paragraphs(
             continue
         if p.find(f"{qn('w:pPr')}/{qn('w:numPr')}") is not None or style.startswith("List"):
             # a list item keeps its line breaks: the text under the bullet
-            # belongs to the item and keeps its hanging indent (2026-11-30)
+            # belongs to the item and keeps its hanging indent (2026-11-30).
+            # Exception: a trailing attribution line steps out of the list
+            # (the Marc Thiery source); _multiline ignored this break, so the
+            # list spacing matches on a re-run.
+            tail_p = _split_attr_tail_of_item(p, doc, attr_max, changes)
+            if tail_p is not None and body_style is not None:
+                _set_style(tail_p, doc, body_style)
+                sp0 = ooxml.child(ooxml.ppr(p), "w:spacing", ooxml.PPR_ORDER)
+                sp0.set(qn("w:after"), "0")
+                ooxml.child(ooxml.ppr(p), "w:keepNext", ooxml.PPR_ORDER)
             continue
         if _is_italic_para(p):
             # quotes and letters keep their line breaks too — a split quote
@@ -1203,6 +1260,10 @@ def _ebook_paragraphs(
             changes["0.5"] += 1
             # several breaks in a row: the next ones now open the new paragraph
             changes["0.14"] += _strip_edge_breaks(new)
+            # the split exposes cur's true end: trim it, as the main pass will
+            # on the next run — and so the terminal check below judges the
+            # text, not a stray trailing space
+            changes["0.20"] += 1 if _strip_edge_spaces(cur) else 0
             figure = new.find(f".//{qn('w:drawing')}") is not None and not _para_text(new).strip()
             # judge the piece by its first line: the rest of the original
             # paragraph (further breaks) still hangs behind it
@@ -1218,6 +1279,11 @@ def _ebook_paragraphs(
                 lead_style is not None
                 and not in_cell
                 and not _is_italic_para(cur)
+                and (body_style is None or _style_name(cur, doc) == body_style)
+                and not _is_attribution(cur, attr_max)
+                and not _attr_after_quote(_prev_para(cur), cur, attr_max)
+                and not _is_attribution(cur, attr_max)
+                and not _attr_after_quote(_prev_para(cur), cur, attr_max)
                 and lead_in_text(norm(_para_text(cur)), _all_text_runs_bold(cur))
             ):
                 # the split-off first line reads as a tussenkopje: style it
@@ -1239,6 +1305,16 @@ def _ebook_paragraphs(
                 sp.set(qn("w:after"), "0")
                 ooxml.child(ooxml.ppr(cur), "w:keepNext", ooxml.PPR_ORDER)
             cur = new
+        if (
+            cur is not p
+            and lead_style is not None
+            and not in_cell
+            and not _is_italic_para(cur)
+            and (body_style is None or _style_name(cur, doc) == body_style)
+            and lead_in_text(norm(_para_text(cur)), _all_text_runs_bold(cur))
+        ):
+            # the piece after the LAST break can be a tussenkopje too
+            _set_style(cur, doc, lead_style)
 
 
 def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) -> set[str]:
@@ -1630,6 +1706,72 @@ def _gen_title(doc: Any, text: str, roles: dict[str, str]) -> Any:
 # --------------------------------------------------------------------------- #
 
 
+def _prev_para(el: Any) -> Any | None:
+    q = el.getprevious()
+    while q is not None and q.tag != qn("w:p"):
+        q = q.getprevious()
+    return q
+
+
+def _item_attr_tail(p: Any, attr_max: int) -> str:
+    """The last line of a quote list item when it reads as an attribution."""
+    parts = _para_text(p).split("\n")
+    tail = norm(parts[-1]) if len(parts) >= 2 else ""
+    has_quote = any(
+        r.find(f"{qn('w:rPr')}/{qn('w:i')}") is not None
+        for r in p.findall(qn("w:r"))
+        if r.find(qn("w:t")) is not None
+    )
+    if (
+        has_quote
+        and 0 < len(tail) <= attr_max
+        and not tail.rstrip('\u201c\u201d"\u00bb\u00ab').endswith((".", "!", "?", ":", "\u2026"))
+    ):
+        return tail
+    return ""
+
+
+def _split_attr_tail_of_item(p: Any, doc: Any, attr_max: int, changes: Counter[str]) -> Any | None:
+    """The Marc Thiery source: a trailing attribution line inside a quote list
+    item steps out of the list — its own paragraph at the margin (2026-12-02).
+    Runs late (after every idx-based pass), so positions stay honest."""
+    if not _item_attr_tail(p, attr_max):
+        return None
+    tail_p = _split_tail(p, doc)
+    if tail_p is not None:
+        changes["0.5"] += 1
+        changes["0.20"] += 1 if _strip_edge_spaces(p) else 0
+        changes["0.14"] += _strip_edge_breaks(p)
+        changes["0.20"] += 1 if _strip_edge_spaces(tail_p) else 0
+    return tail_p
+
+
+def _newlines_to_breaks(doc: Any) -> None:
+    """A literal newline character inside a text run (a paste artefact) is a
+    line break in every reader; it becomes a real <w:br/>, so every pass sees
+    the same thing on a re-run (2026-12-02)."""
+    xml_space = "{http://www.w3.org/XML/1998/namespace}space"
+    for t in list(doc.element.body.iter(qn("w:t"))):
+        if not (t.text and "\n" in t.text):
+            continue
+        run = t.getparent()
+        pos = list(run).index(t)
+        parts = t.text.split("\n")
+        new_elems: list[Any] = []
+        for i, part in enumerate(parts):
+            if i:
+                new_elems.append(OxmlElement("w:br"))
+            if part:
+                nt = OxmlElement("w:t")
+                nt.text = part
+                if part != part.strip():
+                    nt.set(xml_space, "preserve")
+                new_elems.append(nt)
+        run.remove(t)
+        for e in reversed(new_elems):
+            run.insert(pos, e)
+
+
 def format_book(
     original: Path,
     out: Path,
@@ -1847,6 +1989,9 @@ def format_book(
             src = _split_source(el, doc, roles["caption_source"])
             if src is not None:
                 result.changes["0.16"] += 1
+                # the split exposes the caption's true text edge: trim it now,
+                # or the second run (no break left) trims what the first kept
+                result.changes["0.20"] += 1 if _strip_edge_spaces(el) else 0
                 text = norm(_para_text(el))
                 result.styled.add(text)
                 result.split_sources.add(norm(_para_text(src)))
@@ -1967,7 +2112,11 @@ def format_book(
     plain_ps = [
         e
         for e in doc.element.body.iterchildren()
-        if e.tag == qn("w:p") and e.find(f"{qn('w:pPr')}/{qn('w:pStyle')}") is None
+        if e.tag == qn("w:p")
+        and (
+            e.find(f"{qn('w:pPr')}/{qn('w:pStyle')}") is None
+            or _style_name(e, doc) == roles["body"]
+        )
     ]
     for n, sp_p in enumerate(plain_ps[:-1]):
         a_txt = norm(_para_text(sp_p))
@@ -2054,7 +2203,14 @@ def format_book(
 
     def _multiline(n: int) -> bool:
         p0 = body_ps0[n]
-        has_break = any(b.get(qn("w:type")) in (None, "textWrapping") for b in p0.iter(qn("w:br")))
+        n_breaks = sum(
+            1 for b in p0.iter(qn("w:br")) if b.get(qn("w:type")) in (None, "textWrapping")
+        )
+        if ebook and _item_attr_tail(p0, attr_max):
+            # the trailing attribution line splits out later; the break that
+            # carries it does not make the item multi-line (2026-12-02)
+            n_breaks -= 1
+        has_break = n_breaks > 0
         # a follow-up line is indented and has no bullet of its own — a real
         # list item is never one (the manuscript may carry a stray indent)
         nxt = body_ps0[n + 1] if n + 1 < len(body_ps0) else None
@@ -2088,7 +2244,13 @@ def format_book(
         for k in range(n, end + 1):
             fmt0 = Paragraph(body_ps0[k], doc._body).paragraph_format
             if k == end:
-                fmt0.space_after = Pt(layout["list"]["after_pt"])
+                nxt_e = body_ps0[k + 1] if k + 1 < len(body_ps0) else None
+                if nxt_e is not None and _is_attribution(nxt_e, attr_max):
+                    # the source bound under the last quote item stays tight
+                    fmt0.space_after = Pt(0)
+                    fmt0.keep_with_next = True
+                else:
+                    fmt0.space_after = Pt(layout["list"]["after_pt"])
             elif (
                 _indented(body_ps0[k + 1]) and _style_name(body_ps0[k + 1], doc) != "List Paragraph"
             ):
@@ -2214,7 +2376,7 @@ def format_book(
     result.changes["0.10"] = len(result.swapped)
     result.styled |= _tables(doc, roles, layout, mode)
     if ebook:
-        _ebook_paragraphs(doc, result.changes, attr_max, roles["lead_in"])
+        _ebook_paragraphs(doc, result.changes, attr_max, roles["lead_in"], roles["body"])
     _fit_images(doc, layout, mode)
 
     # page-flow rules, after every split and style is final (2026-12-02,
