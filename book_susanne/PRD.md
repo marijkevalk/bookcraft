@@ -376,6 +376,7 @@ folder, `web/`, at the repo root (I6).
 - 2026-12-02 — **Client answers on the alignment points** (via the status message): a paragraph's first line never sits alone at a page bottom → widow/orphan control, confirmed on in every style the book uses; tables on one page when they fit (built 2026-12-01), a too-tall table may break; table rows at the same spacing → the uniform cell margins already do this; bold lead-ins streamlined → manuscript blank lines go and the style spacing is the same everywhere. No new code needed; all three verified against the current output.
 - 2026-12-02 — **List-item spacing stays 8 pt**: the client's annotation asked for 6 pt between the numbered fundraising steps; Marijke keeps the book's one uniform paragraph distance (body `after_pt`, 8 pt) — consistency over a one-off value.
 - 2026-12-02 — **Q14 decided — body text 11 pt / 16 pt** (variant A): the client asked for "a little bit more space between the lines in the normal text", which confirms Marijke's provisional pick; `susanne_pe_profile` carries it as its base (default_profile stays 10.5 / 14).
+- 2026-12-02 — **More air around subchapter headings** (client: "between the chapter more space", on 6.2): `susanne_pe_profile` subchapter spacing goes from 18/8 pt to 24/10 pt (before/after). The reviewed book also confirmed the body-text wish was against 10.5/14, so variant A (11/16) is a real increase.
 
 ## Open questions
 
