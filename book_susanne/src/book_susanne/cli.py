@@ -712,6 +712,11 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             ("settings.yml, layout.yml", "the book's settings and the layout used"),
             ("TOOL_VERSION.txt", deliver.tool_version()),
         ]
+        cc = report_mod.content_highlights(
+            deliver.changes(eres, "ebook"),
+            sorted(eres.colon_headings),
+            list(eres.list_titles),
+        )
         html = render_delivery_html(
             a,
             [("E-book", e_res)],
@@ -727,6 +732,7 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             ],
             built_e.pages,
             deliver.changes(eres, "ebook"),
+            highlights=cc,
         )
         (out / "report.html").write_text(html)
         if not no_pdf:
@@ -738,7 +744,7 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
                 {
                     "ready": not any(r.gate and r.status != "passed" for r in e_res),
                     "pages": built_e.pages,
-                    "content_changes": deliver.changes(eres, "ebook"),
+                    "content_changes": cc,
                     "recommendations": report_mod.recommendations(a, e_res),
                     "tests": report_mod.tests_overview(e_res),
                 },

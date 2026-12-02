@@ -1,5 +1,14 @@
 {% extends "base.html" %}
 {% block title %}{{ b.name }} — formatted — KDP susanne{% endblock %}
+{% block head %}
+<style>
+.row { margin: 8px 0; }
+details.row summary { cursor: pointer; list-style-position: outside; }
+details.row ul { margin: 6px 0 2px 18px; }
+details.row li { color: var(--muted); font-size: .88rem; }
+.count { float: right; }
+</style>
+{% endblock %}
 {% block main %}
 <div style="max-width:620px;margin:24px auto 0">
 {% if b.formatted %}
@@ -17,27 +26,33 @@
 <div class="card">
   <h2 style="margin-top:0">Content changes</h2>
   {% if overview.content_changes %}
-  <p class="muted">The only text edits the tool ever makes — everything else is the
-  original, word for word.</p>
-  <table>
   {% for c in overview.content_changes %}
-    <tr><td style="width:40px" class="muted">{{ c[0] }}</td><td>{{ c[1] }}</td>
-    <td style="width:50px;text-align:right"><b>{{ c[2] }}</b></td></tr>
+  {% if c["items"] %}
+  <details class="row">
+    <summary>{{ c.text }} <b class="count">{{ c.count }}</b></summary>
+    <ul>{% for i in c["items"] %}<li>{{ i }}</li>{% endfor %}</ul>
+  </details>
+  {% else %}
+  <p class="row">{{ c.text }} <b class="count">{{ c.count }}</b></p>
+  {% endif %}
   {% endfor %}
-  </table>
   {% else %}<p class="muted" style="margin-bottom:0">None — the text is untouched.</p>{% endif %}
 </div>
 
 <div class="card">
   <h2 style="margin-top:0">Recommendations</h2>
   {% if overview.recommendations %}
-  <p class="muted">For the manuscript — the e-book is delivered as it is; these make it better.</p>
   {% for r in overview.recommendations %}
-  <p style="margin-bottom:2px"><b>{{ r.what }}</b><br>{{ r.advice }}</p>
-  {% if r["items"] %}<ul style="margin-top:4px">{% for i in r["items"] %}<li class="muted" style="font-size:.88rem">{{ i }}</li>{% endfor %}</ul>{% endif %}
+  {% if r["items"] %}
+  <details class="row">
+    <summary><b>{{ r.what }}</b> — {{ r.advice }}</summary>
+    <ul>{% for i in r["items"] %}<li>{{ i }}</li>{% endfor %}</ul>
+  </details>
+  {% else %}
+  <p class="row"><b>{{ r.what }}</b> — {{ r.advice }}</p>
+  {% endif %}
   {% endfor %}
-  {% else %}<p class="muted" style="margin-bottom:0">Nothing — the manuscript needs no
-  changes for this e-book.</p>{% endif %}
+  {% else %}<p class="muted" style="margin-bottom:0">None.</p>{% endif %}
 </div>
 
 <div class="card">

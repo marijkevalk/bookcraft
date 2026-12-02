@@ -654,12 +654,19 @@ TEST_GROUPS: list[tuple[str, set[str], str]] = [
     ),
 ]
 
-# findings the manuscript's author acts on, with the advice wording
+# findings the manuscript's author acts on: a short label and the advice
 MANUSCRIPT_CHECKS = {
-    "6.6": "Deliver sharper originals — these images sit below 300 dpi at print size.",
-    "7.1": "Add a caption in the manuscript — an image without one gets no number.",
-    "13.6": "A heading level is skipped; consider straightening the heading levels.",
-    "10.2": "A link in the manuscript does not respond; check or remove it.",
+    "6.6": "Supply higher-resolution originals; these images fall below 300 dpi at print size.",
+    "7.1": "Add the missing caption; an uncaptioned image receives no number and is "
+    "absent from the list of figures.",
+    "13.6": "Review the heading hierarchy; one level is skipped.",
+    "10.2": "Verify or remove the link that does not respond.",
+}
+MANUSCRIPT_LABELS = {
+    "6.6": "Image resolution",
+    "7.1": "Missing image caption",
+    "13.6": "Heading hierarchy",
+    "10.2": "External link",
 }
 
 
@@ -698,9 +705,9 @@ def recommendations(a: dict[str, Any], results: list[Any]) -> list[dict[str, Any
             seen_dpi = seen_dpi or r.id == "6.6"
             out.append(
                 {
-                    "what": f"{r.id} {r.title}",
+                    "what": MANUSCRIPT_LABELS[r.id],
                     "advice": MANUSCRIPT_CHECKS[r.id],
-                    "items": list(r.items)[:6] or ([r.detail] if r.detail else []),
+                    "items": list(r.items)[:8] or ([r.detail] if r.detail else []),
                 }
             )
     if not seen_dpi:
@@ -708,14 +715,31 @@ def recommendations(a: dict[str, Any], results: list[Any]) -> list[dict[str, Any
         if low:
             out.append(
                 {
-                    "what": f"{len(low)} images below {a.get('min_image_dpi', 300)} dpi at print size",
-                    "advice": "Fine on most e-readers; deliver sharper originals before any print edition.",
+                    "what": "Image resolution",
+                    "advice": (
+                        f"{len(low)} images fall below {a.get('min_image_dpi', 300)} dpi "
+                        "at print size. Acceptable on e-readers; supply sharper "
+                        "originals before a print edition."
+                    ),
                     "items": [
                         f"image {i['n']}: {i['caption'] or 'no caption'} ({i['dpi']} dpi)"
-                        for i in low[:6]
+                        for i in low[:8]
                     ],
                 }
             )
+    bare = [t for t in a.get("tables", []) if not t.get("caption") and not t.get("reference_list")]
+    if bare:
+        out.append(
+            {
+                "what": "Tables without a caption",
+                "advice": "Add a caption to each table; an uncaptioned table carries "
+                "no number and is absent from the lists at the back.",
+                "items": [
+                    f"table {t['n']} ({t['rows']} × {t['cols']}) — {t.get('where', '')}"
+                    for t in bare[:8]
+                ],
+            }
+        )
     return out
 
 
@@ -723,7 +747,7 @@ def _recommendations_box(recs: list[dict[str, Any]]) -> str:
     if not recs:
         return (
             "<div class='box ok'><h2>Recommendations</h2>"
-            "<p>Nothing — the manuscript needs no changes for this e-book.</p></div>"
+            "<p>None — the manuscript needs no changes for this e-book.</p></div>"
         )
     parts = []
     for rec in recs:
@@ -732,12 +756,40 @@ def _recommendations_box(recs: list[dict[str, Any]]) -> str:
             f"<h3>{_e(rec['what'])}</h3><p>{_e(rec['advice'])}</p>"
             + (f"<ul>{lis}</ul>" if lis else "")
         )
-    return (
-        "<div class='box decide'><h2>Recommendations</h2>"
-        "<p>For the manuscript — the e-book is delivered as it is; these make it better.</p>"
-        + "".join(parts)
-        + "</div>"
-    )
+    return "<div class='box decide'><h2>Recommendations</h2>" + "".join(parts) + "</div>"
+
+
+def content_highlights(
+    changes: list[tuple[str, str, int]],
+    colon_headings: list[str],
+    list_titles: list[str],
+) -> list[dict[str, Any]]:
+    """The content changes worth the overview (2026-12-02, Marijke): the
+    generated pieces, the replaced typed contents and the removed trailing
+    colons — each with the lines behind it where they exist."""
+    items_by_id = {
+        "0.8": ["Table of contents", *list_titles],
+        "0.21": sorted(colon_headings),
+    }
+    keep = ("0.8", "0.11", "0.21")
+    return [
+        {"text": t, "count": n, "items": items_by_id.get(i, [])} for i, t, n in changes if i in keep
+    ]
+
+
+def _highlights_box(cc: list[dict[str, Any]]) -> str:
+    if not cc:
+        return (
+            "<div class='box ok'><h2>Content changes</h2><p>None — the text is untouched.</p></div>"
+        )
+    rows = ""
+    for c in cc:
+        lis = "".join(f"<li class='small'>{_e(i)}</li>" for i in c["items"])
+        body = f"<p>{_e(c['text'])} — <b>{c['count']}</b></p>"
+        if lis:
+            body = f"<p>{_e(c['text'])} — <b>{c['count']}</b></p><ul>{lis}</ul>"
+        rows += body
+    return "<div class='box'><h2>Content changes</h2>" + rows + "</div>"
 
 
 def _tests_box(groups: list[dict[str, Any]]) -> str:
@@ -776,6 +828,7 @@ def render_delivery_html(
     pages: int | None,
     changes: list[tuple[str, str, int]] | None = None,
     hyphens: list[tuple[int, str]] | None = None,
+    highlights: list[dict[str, Any]] | None = None,
 ) -> str:
     results = [r for _, rs in sets for r in rs]
     gate = [r for r in results if r.gate and r.status != "passed"]
@@ -803,7 +856,7 @@ h1.big {{ font-size: 2.6em; margin-bottom: 0.1em; }}</style></head><body>
 <h1 class="big">Overview</h1>
 <p class="sub">{_e(what)} · {_e(title_line)} · {_e(round_name)} · {_e(a["tool"]["date"][:10])}</p>
 {gate_box}
-{_content_changes(a)}
+{_highlights_box(highlights or [])}
 {_recommendations_box(recs)}
 {_tests_box(groups)}
 <div class="box"><h3>Files that go out</h3><ul>{file_rows}</ul>

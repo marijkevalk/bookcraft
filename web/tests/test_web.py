@@ -256,7 +256,13 @@ def test_done_page_shows_buttons_and_summary(client: TestClient, cfg: Config) ->
             {
                 "ready": True,
                 "pages": 120,
-                "content_changes": [["0.21", "Trailing colon removed from a heading", 2]],
+                "content_changes": [
+                    {
+                        "text": "Trailing colon removed from a heading",
+                        "count": 2,
+                        "items": ["Quellenverzeichnis"],
+                    }
+                ],
                 "recommendations": [
                     {
                         "what": "13 images below 300 dpi",
