@@ -249,9 +249,9 @@ def lead_in_text(t: str, bold: bool) -> bool:
         return len(t) <= 160
     end = t.rstrip('\u201c\u201d"\u00bb\u00ab')[-1:]
     if end == ":" and not t[:1].isdigit():
-        # a short colon fragment is a kopje, bold or not; a long colon line
-        # ("Target Universitaeten ...:", 119 chars) flows with its list
-        return len(t) <= 80
+        # a colon line is a kopje, bold or not — also the long ones like the
+        # Universitaeten intros (2026-12-02, Marijke's final call)
+        return len(t) <= 160
     if not bold or end in ".!\u2026":
         return False
     return len(t) <= 80

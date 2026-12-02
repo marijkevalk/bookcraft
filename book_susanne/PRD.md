@@ -393,6 +393,7 @@ folder, `web/`, at the repo root (I6).
 - 2026-12-02 — **Lead-in ruleset v3** (shared `lead_in_text`, also used by the e-book splitter so split-off kopjes are styled in the same run): a label ("Risiko 1: …", ≤160) whatever its ending; a bold question (≤160); a colon fragment ≤80 bold or not ("Beispiel ohne Leverage-Effekt:", "Vorteile für den Privatinvestor:"); a bare bold line ≤80. Long colon lines (the Universitäten intros, 119/91) flow with their list — length decides, the earlier list-intro exclusion is withdrawn. 55 lead-ins in pe-buch.
 - 2026-12-02 — **A list item breaks a letter block** (a letter has no bullets): the italic quote list with arrow lines is no longer page-isolated; only the real Capital-Call letter is. The list pass ignores empty paragraphs, so a hidden indented blank no longer steals the list's end spacing (the arrow line has its 8 pt back).
 - 2026-12-02 — **Table width v3**: full text width with the manuscript's column proportions; a numeric column first claims the width its longest value needs (the € amounts stay on one line); fixed layout with matching cell widths, so nothing runs past the right margin (8.1 keeps its old balance, the smoothie amounts fit).
+- 2026-12-02 — **Correction: colon lines up to 160 chars are lead-ins after all**, the Universitäten intros included — Marijke's final call reverses the length split of the same evening.
 
 ## Open questions
 
