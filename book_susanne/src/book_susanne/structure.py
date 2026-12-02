@@ -243,6 +243,9 @@ def lead_in_text(t: str, bold: bool) -> bool:
     Bernhardt:")."""
     if not t or "=" in t:
         return False
+    if re.match(r"[A-Z\u00c4\u00d6\u00dc][\w-]* \d+:", t):
+        # a labelled kopje ("Risiko 1: ...") whatever its ending or weight
+        return len(t) <= 160
     end = t.rstrip('\u201c\u201d"\u00bb\u00ab')[-1:]
     if not bold:
         return end in "?:" and not t[:1].isdigit() and len(t.split()) <= 6 and len(t) <= 60
