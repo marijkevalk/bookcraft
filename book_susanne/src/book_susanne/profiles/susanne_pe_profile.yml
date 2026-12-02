@@ -12,8 +12,10 @@ font: Source Sans Pro
 
 body:
   keepnext_chars: 80   # a line this short never ends a page mid-text
-  size_pt: 10.5
-  line_pt: 14.0
+  # Q14 decided 2026-12-02: the client asked for more space between the
+  # lines; Marijke's provisional variant A becomes the base
+  size_pt: 11
+  line_pt: 16.0
   align: justify
   hyphenate: true
   after_pt: 8
