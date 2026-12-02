@@ -234,26 +234,35 @@ def _classify(p: Para, b: float, front: bool, numbered_only: bool = False) -> tu
     return "text", "rule", ""
 
 
+def lead_in_text(t: str, bold: bool) -> bool:
+    """The text rules of a tussenkopje (2026-12-02, Marijke), shared with the
+    e-book splitter: a label ("Risiko 1: ..."), a bold question, a short colon
+    fragment (bold or not) or a bare bold line announce a section; a long
+    colon line, a full stop, an exclamation or a formula stay text."""
+    if not t or "=" in t:
+        return False
+    if re.match(r"[A-Z\u00c4\u00d6\u00dc][\w-]* \d+:", t):
+        # a labelled kopje ("Risiko 1: ...") whatever its ending
+        return len(t) <= 160
+    if bold and "?" in t:
+        # a question announces a section, even with an answer behind it
+        return len(t) <= 160
+    end = t.rstrip('\u201c\u201d"\u00bb\u00ab')[-1:]
+    if end == ":" and not t[:1].isdigit():
+        # a short colon fragment is a kopje, bold or not; a long colon line
+        # ("Target Universitaeten ...:", 119 chars) flows with its list
+        return len(t) <= 80
+    if not bold or end in ".!\u2026":
+        return False
+    return len(t) <= 80
+
+
 def _is_lead_in(p: Para, b: float, t: str) -> bool:
-    """A bold one-line tussenkopje (2026-12-02, Marijke): judged by its ending
-    — a question, a colon or no punctuation announces a section; a full stop,
-    an exclamation or a formula is an emphasised sentence and stays text."""
-    if not p.bold or p.italic or p.list_item or p.in_table or not t:
+    if p.italic or p.list_item or p.in_table or not t:
         return False
     if "\n" in p.text.strip() or p.size > b * 1.2:
         return False
-    if "=" in t:
-        return False
-    if "?" in t:
-        # a question announces a section, even with an answer behind it
-        # ("Was wird konkret vorbereitet? Die Firma durchleuchtet sich selbst!")
-        return len(t) <= 160
-    end = t.rstrip('\u201c\u201d"\u00bb\u00ab')[-1:]
-    if end in ".!\u2026":
-        return False
-    if end == ":":
-        return len(t) <= 160
-    return len(t) <= 80
+    return lead_in_text(t, p.bold)
 
 
 def _is_source_line(t: str, labels: dict[str, Any], p: Para, body: float) -> bool:
@@ -356,23 +365,4 @@ def detect(
             front = False
             st.first_chapter = p.idx
         st.headings.append(Heading(p.idx, t, kind, how, reason, key, p.size, p.bold))
-    # a bold line a list follows directly (no blank between) introduces that
-    # list and is no tussenkopje: it belongs to the block (2026-12-02)
-    all_by_idx = sorted(doc.paragraphs, key=lambda q: q.idx)
-    pos = {q.idx: n for n, q in enumerate(all_by_idx)}
-    kept: list[int] = []
-    for i in st.lead_ins:
-        n = pos.get(i)
-        intro = False
-        if n is not None:
-            blank = False
-            for q in all_by_idx[n + 1 :]:
-                if q.empty:
-                    blank = True
-                    continue
-                intro = not blank and q.list_item
-                break
-        if not intro:
-            kept.append(i)
-    st.lead_ins = kept
     return st

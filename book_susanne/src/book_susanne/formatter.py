@@ -26,7 +26,7 @@ from docx.shared import Cm, Emu, Pt
 from docx.text.paragraph import Paragraph
 
 from book_susanne import ooxml
-from book_susanne.structure import Structure, norm
+from book_susanne.structure import Structure, lead_in_text, norm
 
 WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -1167,7 +1167,18 @@ def _split_at_break(p: Any, doc: Any, style: str | None, keep_next: bool = False
     return None
 
 
-def _ebook_paragraphs(doc: Any, changes: Counter[str], attr_max: int = 120) -> None:
+def _all_text_runs_bold(p: Any) -> bool:
+    runs = [r for r in p.findall(qn("w:r")) if r.find(qn("w:t")) is not None]
+    return bool(runs) and all(
+        (b := r.find(f"{qn('w:rPr')}/{qn('w:b')}")) is not None
+        and b.get(qn("w:val")) not in ("0", "false")
+        for r in runs
+    )
+
+
+def _ebook_paragraphs(
+    doc: Any, changes: Counter[str], attr_max: int = 120, lead_style: str | None = None
+) -> None:
     """E-book: every manual line break becomes a paragraph break (0.5) — headings
     excepted (a split heading would be two headings; 13.2 reports one)."""
     for p in list(doc.element.body.iter(qn("w:p"))):
@@ -1203,6 +1214,15 @@ def _ebook_paragraphs(doc: Any, changes: Counter[str], attr_max: int = 120) -> N
                     (".", "!", "?", ":", "\u2026")
                 )
             )
+            if (
+                lead_style is not None
+                and not in_cell
+                and not _is_italic_para(cur)
+                and lead_in_text(norm(_para_text(cur)), _all_text_runs_bold(cur))
+            ):
+                # the split-off first line reads as a tussenkopje: style it
+                # now, so a re-run (which sees it standalone) agrees
+                _set_style(cur, doc, lead_style)
             if figure and any(st.name == "BS Figure" for st in doc.styles):
                 _set_style(new, doc, "BS Figure")
             elif not in_cell and (
@@ -1263,34 +1283,79 @@ def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) 
             va2 = OxmlElement("w:vAlign")
             va2.set(qn("w:val"), "center")
             tcpr.append(va2)
-        # the table sits centred, each column as wide as its widest text
-        # (2026-12-02, Marijke): Word's autofit decides, capped at the text
-        # width by scaling the grid when the manuscript's columns exceed it
+        # the table spans the text width with the manuscript's own column
+        # proportions (2026-12-02, Marijke: "afbeelding 8.1 was beter") — a
+        # numeric column first claims the width its longest value needs, so
+        # the euro amounts stay on one line; fixed layout and matching cell
+        # widths, so nothing runs past the right margin
         grid = tbl.find(qn("w:tblGrid"))
         cols = grid.findall(qn("w:gridCol")) if grid is not None else []
-        total = sum(int(c.get(qn("w:w")) or 0) for c in cols)
-        if total > text_w_twips and total:
-            for c in cols:
-                c.set(qn("w:w"), str(int(int(c.get(qn("w:w")) or 0) * text_w_twips / total)))
-        tw = tblpr.find(qn("w:tblW"))
-        if tw is None:
-            tw = OxmlElement("w:tblW")
-            tblpr.append(tw)
-        tw.set(qn("w:w"), "0")
-        tw.set(qn("w:type"), "auto")
-        lay = tblpr.find(qn("w:tblLayout"))
-        if lay is None:
-            lay = OxmlElement("w:tblLayout")
-            tblpr.append(lay)
-        lay.set(qn("w:type"), "autofit")
-        jc_t = tblpr.find(qn("w:jc"))
-        if jc_t is None:
-            jc_t = OxmlElement("w:jc")
-            tblpr.append(jc_t)
-        jc_t.set(qn("w:val"), "center")
-        for tcw in tbl.iter(qn("w:tcW")):
-            tcw.set(qn("w:w"), "0")
-            tcw.set(qn("w:type"), "auto")
+        width_rows = tbl.findall(qn("w:tr"))
+        col_texts: dict[int, list[str]] = {}
+        for wr in width_rows:
+            for ci, tc in enumerate(wr.findall(qn("w:tc"))):
+                cell = "".join(t.text or "" for t in tc.iter(qn("w:t"))).strip()
+                col_texts.setdefault(ci, []).append(cell)
+        num_cols = {
+            ci
+            for ci, vals in col_texts.items()
+            if vals
+            and sum(1 for v in vals[1:] if v and _NUMERIC_CELL.match(v))
+            >= max(1, len([v for v in vals[1:] if v]))
+            * layout["table"].get("numeric_column_share", 0.6)
+        }
+        if cols:
+            orig_w = [max(1, int(c.get(qn("w:w")) or 0)) for c in cols]
+            # ~100 twips per character at 9 pt plus cell margins
+            min_w = {
+                ci: min(
+                    max(len(v) for v in col_texts.get(ci, [""])) * 100 + 450,
+                    text_w_twips // 3,
+                )
+                for ci in num_cols
+                if ci < len(cols)
+            }
+            rest = text_w_twips - sum(min_w.values())
+            other = [ci for ci in range(len(cols)) if ci not in min_w]
+            tot_other = sum(orig_w[ci] for ci in other) or 1
+            if rest < text_w_twips // 4 or not other:
+                total = sum(orig_w) or 1
+                new_w = [text_w_twips * w // total for w in orig_w]
+            else:
+                new_w = [0] * len(cols)
+                for ci in range(len(cols)):
+                    new_w[ci] = min_w.get(ci, rest * orig_w[ci] // tot_other)
+            for ci, c in enumerate(cols):
+                c.set(qn("w:w"), str(new_w[ci]))
+            for wr in width_rows:
+                for ci, tc in enumerate(wr.findall(qn("w:tc"))):
+                    if ci < len(new_w):
+                        tcpr2 = tc.find(qn("w:tcPr"))
+                        if tcpr2 is None:
+                            tcpr2 = OxmlElement("w:tcPr")
+                            tc.insert(0, tcpr2)
+                        tcw = tcpr2.find(qn("w:tcW"))
+                        if tcw is None:
+                            tcw = OxmlElement("w:tcW")
+                            tcpr2.append(tcw)
+                        tcw.set(qn("w:w"), str(new_w[ci]))
+                        tcw.set(qn("w:type"), "dxa")
+            tw = tblpr.find(qn("w:tblW"))
+            if tw is None:
+                tw = OxmlElement("w:tblW")
+                tblpr.append(tw)
+            tw.set(qn("w:w"), str(text_w_twips))
+            tw.set(qn("w:type"), "dxa")
+            lay = tblpr.find(qn("w:tblLayout"))
+            if lay is None:
+                lay = OxmlElement("w:tblLayout")
+                tblpr.append(lay)
+            lay.set(qn("w:type"), "fixed")
+            jc_t = tblpr.find(qn("w:jc"))
+            if jc_t is None:
+                jc_t = OxmlElement("w:jc")
+                tblpr.append(jc_t)
+            jc_t.set(qn("w:val"), "center")
         rows = tbl.findall(qn("w:tr"))
         for n, tr in enumerate(rows):
             trpr = tr.find(qn("w:trPr"))
@@ -1947,7 +2012,12 @@ def format_book(
     # line sits at line distance above the first item, the items — and their
     # indented follow-up lines, such as "→ …" — are at line distance, and
     # after the last line of the list the normal paragraph distance returns
-    body_ps0 = [e for e in doc.element.body.iterchildren() if e.tag == qn("w:p")]
+    # empty paragraphs are invisible to the list pass: they disappear later
+    # anyway, and one hiding after an arrow line stole the list's end spacing
+    # (2026-12-02, "→ Keine feste Laufzeit")
+    body_ps0 = [
+        e for e in doc.element.body.iterchildren() if e.tag == qn("w:p") and not _is_empty(e)
+    ]
 
     def _indented(p: Any) -> bool:
         pr = p.find(qn("w:pPr"))
@@ -2066,7 +2136,12 @@ def format_book(
         ):
             block.append(p)
             blanks += 1
-        elif _is_italic_para(p) and not _is_coloured_para(p):
+        elif (
+            _is_italic_para(p)
+            and not _is_coloured_para(p)
+            and p.find(f"{qn('w:pPr')}/{qn('w:numPr')}") is None
+            and _style_name(p, doc) != "List Paragraph"
+        ):
             block.append(p)
         else:
             _finish_letter(block, blanks)
@@ -2139,7 +2214,7 @@ def format_book(
     result.changes["0.10"] = len(result.swapped)
     result.styled |= _tables(doc, roles, layout, mode)
     if ebook:
-        _ebook_paragraphs(doc, result.changes, attr_max)
+        _ebook_paragraphs(doc, result.changes, attr_max, roles["lead_in"])
     _fit_images(doc, layout, mode)
 
     # page-flow rules, after every split and style is final (2026-12-02,
