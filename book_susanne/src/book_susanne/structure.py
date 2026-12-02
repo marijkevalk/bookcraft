@@ -246,9 +246,13 @@ def lead_in_text(t: str, bold: bool) -> bool:
     end = t.rstrip('\u201c\u201d"\u00bb\u00ab')[-1:]
     if not bold:
         return end in "?:" and not t[:1].isdigit() and len(t.split()) <= 6 and len(t) <= 60
+    if "?" in t:
+        # a bold question announces a section, even with an answer behind it
+        # ("Was wird konkret vorbereitet? Die Firma durchleuchtet sich selbst!")
+        return len(t) <= 160
     if end in ".!\u2026":
         return False
-    if end in "?:":
+    if end == ":":
         return len(t) <= 160
     return len(t) <= 80
 

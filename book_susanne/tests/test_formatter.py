@@ -438,8 +438,7 @@ def test_lead_ins_are_recognised_and_spaced(manuscript: Path, tmp_path: Path) ->
     assert "Was ist ein Hebel?" in texts
     assert "Die Vorteile für den Anleger:" in texts
     assert "Beispiel: Lego-Set" in texts
-    # the first rule: an exclamation ending stays an emphasised sentence
-    assert "Was wird konkret vorbereitet? Die Firma durchleuchtet sich selbst!" not in texts
+    assert "Was wird konkret vorbereitet? Die Firma durchleuchtet sich selbst!" in texts
     assert "Dieser Satz ist nur betont." not in texts  # emphasised sentence stays text
     out = tmp_path / "leads-out.docx"
     formatter.format_book(src, out, st, layout, "ebook")
