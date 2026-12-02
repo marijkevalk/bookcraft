@@ -413,6 +413,8 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
             "body paragraph": ("paragraphs", ("text",)),
             "list": ("lists", ()),
             "list item": ("list items", ()),
+            "quote": ("quotes", ()),
+            "letter": ("letters", ()),
             "quote / letter line": ("quote and letter lines", ()),
             "quote attribution": ("quote attributions", ()),
             "figure": ("images", ()),

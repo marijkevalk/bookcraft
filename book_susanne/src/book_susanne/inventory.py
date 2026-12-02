@@ -35,7 +35,8 @@ ORDER = [
     "subheading",
     "body paragraph",
     "list",
-    "quote / letter line",
+    "quote",
+    "letter",
     "quote attribution",
     "figure",
     "caption",
@@ -63,6 +64,24 @@ def classify(original: Path, st: Structure, layout: dict[str, Any]) -> list[dict
     first = st.first_chapter if st.first_chapter is not None else 0
     attr_max = int(layout.get("quote", {}).get("attribution_max_chars", 120))
     plain = {h.idx: h for h in st.plain}
+    # a letter is an italic block of 4+ lines with its own blank lines — the
+    # same rule the formatter's letter pass uses (2026-12-02, Marijke)
+    letter_idx: set[int] = set()
+    block: list[int] = []
+    blanks = 0
+    for idx, el in enumerate(children):
+        if el.tag == qn("w:p") and _is_empty(el):
+            if block:
+                blanks += 1
+            continue
+        if el.tag == qn("w:p") and _is_italic_para(el) and not _is_attribution(el, attr_max):
+            block.append(idx)
+            continue
+        if len(block) >= 4 and blanks:
+            letter_idx.update(block)
+        block, blanks = [], 0
+    if len(block) >= 4 and blanks:
+        letter_idx.update(block)
     out: list[dict[str, str]] = []
 
     def add(element: str, text: str, sure: str = "rule", reason: str = "", key: str = "") -> None:
@@ -115,34 +134,42 @@ def classify(original: Path, st: Structure, layout: dict[str, Any]) -> list[dict
             add("quote attribution", text, "convention")
             continue
         if _is_italic_para(el):
-            add("quote / letter line", text, "convention")
+            add("letter line" if idx in letter_idx else "quote line", text, "convention")
             continue
         hp = plain.get(idx)
         if hp is not None:
             add("body paragraph", text, hp.how, hp.reason, hp.key)
         else:
             add("body paragraph", text)
-    # she counts an opsomming as one element: consecutive items become one list
+    # an opsomming, a quote and a letter each count as one element:
+    # consecutive lines of the same kind become one entry (2026-12-02)
+    group_as = {
+        "list item": ("list", "item"),
+        "quote line": ("quote", "line"),
+        "letter line": ("letter", "line"),
+    }
     grouped: list[dict[str, str]] = []
-    in_list = 0
+    run_n, run_el = 0, ""
     for it in out:
-        if it["element"] == "list item":
-            if in_list:
-                in_list += 1
-                grouped[-1]["reason"] = f"{in_list} items"
+        g = group_as.get(it["element"])
+        if g is not None:
+            name, unit = g
+            if run_n and run_el == name:
+                run_n += 1
+                grouped[-1]["reason"] = f"{run_n} {unit}s"
             else:
-                in_list = 1
+                run_n, run_el = 1, name
                 grouped.append(
                     {
-                        "element": "list",
+                        "element": name,
                         "text": it["text"],
-                        "sure": "rule",
-                        "reason": "1 item",
+                        "sure": it["sure"],
+                        "reason": f"1 {unit}",
                         "key": "",
                     }
                 )
             continue
-        in_list = 0
+        run_n, run_el = 0, ""
         grouped.append(it)
     return grouped
 
@@ -185,8 +212,9 @@ def settings_lines(layout: dict[str, Any]) -> dict[str, str]:
             f"distance (paragraph distance when items run over lines), "
             f"{lst['after_pt']:g} pt after the list; keeps its line breaks"
         ),
-        "quote / letter line": "body look, emphasis and colour kept; line breaks kept; "
-        "a letter block keeps its exact blank-line rhythm on one page",
+        "quote": "body look, emphasis and colour kept; line breaks kept; "
+        "its attribution binds directly under it",
+        "letter": "keeps the manuscript's exact blank-line rhythm, on one page",
         "quote attribution": (
             f"coloured line (≤ {quote.get('attribution_max_chars', 120)} characters) tight "
             "under its quote, same page"
@@ -224,7 +252,8 @@ def recognition_lines() -> dict[str, str]:
         "body paragraph": "everything else",
         "list": "consecutive lines with Word numbering or a List style",
         "list follow-up line": "indented line directly after an item",
-        "quote / letter line": "an all-italic paragraph",
+        "quote": "an all-italic paragraph (or a run of them)",
+        "letter": "an italic block of four or more lines with its own blank lines",
         "quote attribution": "short coloured italic line (colour majority)",
         "figure": "a paragraph holding only an image",
         "caption": "label + number (“Abbildung 3.1:”)",
