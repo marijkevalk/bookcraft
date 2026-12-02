@@ -388,6 +388,8 @@ folder, `web/`, at the repo root (I6).
 - 2026-12-02 — **List indent like the original, uniform**: every item at 1.27 cm with a 0.63 cm hanging bullet (`list.indent_cm` / `hanging_cm`); subheadings get 6 pt after (was 0).
 - 2026-12-02 — **New element: lead-in (tussenkopje)**: a bold one-liner at body size whose ending announces a section — a question, a colon (≤160 chars) or no punctuation (≤80) — becomes a positively recognised element (36 in pe-buch, picks dropped from ~45 to 9): stays bold at body size, 12 pt above (`lead_in.before_pt`), bound to its section, not in the contents. A full stop, an exclamation or a formula stays an emphasised sentence. An answered line is never overridden.
 - 2026-12-02 — **More air around images**: `figure.before_pt` 14 (was 10), `figure.after_pt` 8, caption `after_pt` 12 — an image block now clearly stands off from the text on both sides.
+- 2026-12-02 — **Lead-in refinements**: a question anywhere in the line counts; a bold line a list follows directly (no blank between) is a list intro, not a lead-in (5 of 37 in pe-buch); consecutive lead-in lines sit at line distance; lead-ins are cleaned to the margin. A short sentence (capital start, closing full stop) after a list is its own paragraph — its stray indent and stray leading space are both ignored.
+- 2026-12-02 — **Tables centred, columns autofit**: the table sits centred with each column as wide as its widest text (Word autofit; the grid is capped at the text width). A page-filling table (> 12 rows, the glossary) flows from its title instead of block-keeping. Italic blanks that turn out not to belong to a letter are removed like any other blank.
 
 ## Open questions
 

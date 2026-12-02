@@ -1263,21 +1263,34 @@ def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) 
             va2 = OxmlElement("w:vAlign")
             va2.set(qn("w:val"), "center")
             tcpr.append(va2)
-        # a table spans the text width exactly (2026-12-02, Marijke) — the
-        # columns scale, keeping their share
+        # the table sits centred, each column as wide as its widest text
+        # (2026-12-02, Marijke): Word's autofit decides, capped at the text
+        # width by scaling the grid when the manuscript's columns exceed it
         grid = tbl.find(qn("w:tblGrid"))
         cols = grid.findall(qn("w:gridCol")) if grid is not None else []
         total = sum(int(c.get(qn("w:w")) or 0) for c in cols)
-        if total and total != text_w_twips:
+        if total > text_w_twips and total:
             for c in cols:
                 c.set(qn("w:w"), str(int(int(c.get(qn("w:w")) or 0) * text_w_twips / total)))
-        if cols:
-            tw = tblpr.find(qn("w:tblW"))
-            if tw is None:
-                tw = OxmlElement("w:tblW")
-                tblpr.append(tw)
-            tw.set(qn("w:w"), str(text_w_twips))
-            tw.set(qn("w:type"), "dxa")
+        tw = tblpr.find(qn("w:tblW"))
+        if tw is None:
+            tw = OxmlElement("w:tblW")
+            tblpr.append(tw)
+        tw.set(qn("w:w"), "0")
+        tw.set(qn("w:type"), "auto")
+        lay = tblpr.find(qn("w:tblLayout"))
+        if lay is None:
+            lay = OxmlElement("w:tblLayout")
+            tblpr.append(lay)
+        lay.set(qn("w:type"), "autofit")
+        jc_t = tblpr.find(qn("w:jc"))
+        if jc_t is None:
+            jc_t = OxmlElement("w:jc")
+            tblpr.append(jc_t)
+        jc_t.set(qn("w:val"), "center")
+        for tcw in tbl.iter(qn("w:tcW")):
+            tcw.set(qn("w:w"), "0")
+            tcw.set(qn("w:type"), "auto")
         rows = tbl.findall(qn("w:tr"))
         for n, tr in enumerate(rows):
             trpr = tr.find(qn("w:trPr"))
@@ -1312,10 +1325,13 @@ def _tables(doc: Any, roles: dict[str, str], layout: dict[str, Any], mode: str) 
             _set_style(p, doc, roles["table_text"])
         # after the cleaning: the whole table moves as one block when it fits
         # a page — in the e-book too since 2026-12-02 (the Word review shows
-        # pages); a too-tall table still breaks between rows
-        for tr in rows[:-1]:
-            for rp in tr.iter(qn("w:p")):
-                Paragraph(rp, doc._body).paragraph_format.keep_with_next = True
+        # pages). A clearly page-filling table (the glossary) is exempt, so it
+        # starts right under its title and flows; its rows still hold and the
+        # header row repeats.
+        if len(rows) <= 12:
+            for tr in rows[:-1]:
+                for rp in tr.iter(qn("w:p")):
+                    Paragraph(rp, doc._body).paragraph_format.keep_with_next = True
         # numbers right-aligned by column, not by cell (2026-11-30): a column
         # that is mostly numeric aligns right as a whole, so "seit 2018" lines
         # up with the year ranges above it
@@ -1580,6 +1596,7 @@ def format_book(
     attr_max = int(layout.get("quote", {}).get("attribution_max_chars", 120))
     toc = set(st.toc_entries)
     lead_idx = set(st.lead_ins)
+    prev_was_lead = False
     title_lines = set(st.title_lines)
     result = FormatResult(out, [], set(), [])
     # the automatic contents goes as deep as the author's typed contents did:
@@ -1842,10 +1859,19 @@ def format_book(
                     rpr_mark.remove(ce)
         _clean_paragraph(el, keep=("ind",))
         if idx in lead_idx:
-            # a bold one-line tussenkopje: air above, bound to its section
+            # a bold one-line tussenkopje: air above, bound to its section,
+            # always at the margin; a follow-up lead-in line sits at normal
+            # line distance under the first (2026-12-02)
+            for r in el.iter(qn("w:r")):
+                _clean_run(r, lang)
+            _clean_paragraph(el)
             _set_style(el, doc, roles["lead_in"])
+            if prev_was_lead:
+                Paragraph(el, doc._body).paragraph_format.space_before = Pt(0)
+            prev_was_lead = True
             prev_quote = None
             continue
+        prev_was_lead = False
         if sources_section and not list_item:
             t_src = norm(_para_text(el))
             if t_src.endswith(":") and len(t_src) <= 100:
@@ -1931,8 +1957,13 @@ def format_book(
     multiline_chars = int(layout["list"].get("multiline_chars", 100))
 
     def _sentence_like(p: Any) -> bool:
+        # its own sentence, not a list follow-up: ends in terminal punctuation
+        # and is long, or starts with a capital (an arrow line starts with a
+        # symbol and stays a follow-up) — 2026-12-02, "Wenn die Marge steigt"
         t = norm(_para_text(p))
-        return len(t) > multiline_chars and t.rstrip('\u201c\u201d"\u00bb\u00ab').endswith(TERMINAL)
+        if not t.rstrip('\u201c\u201d"\u00bb\u00ab').endswith(TERMINAL):
+            return False
+        return len(t) > multiline_chars or t[:1].isupper()
 
     listish: list[bool] = []
     for n, p in enumerate(body_ps0):
@@ -2002,6 +2033,13 @@ def format_book(
     # page as one piece (2026-11-30, Marijke)
     def _finish_letter(block: list[Any], blanks: int) -> None:
         if blanks == 0 or len(block) < 4:
+            # not a letter after all: its italic blanks were only kept as
+            # potential letter rhythm and go the way of every other blank
+            # (the gap under "Anonymes Zitat …", 2026-12-02)
+            for q in block:
+                if _is_empty(q) and q.getparent() is not None:
+                    q.getparent().remove(q)
+                    result.changes["0.3"] += 1
             return
         # the letter is a set piece: its own page, nothing else on it
         # (2026-12-02, Marijke)
@@ -2057,6 +2095,10 @@ def format_book(
     # a line the manuscript "indented" with a stray leading space, directly
     # under a list item, belongs to that item: it gets the item's text indent
     for lp in leading_spaced:
+        if _sentence_like(lp):
+            # a stray leading space on its own sentence is not a follow-up
+            # line ("Wenn die Marge steigt …", 2026-12-02)
+            continue
         prev_p = lp.getprevious()
         while prev_p is not None and prev_p.tag != qn("w:p"):
             prev_p = prev_p.getprevious()

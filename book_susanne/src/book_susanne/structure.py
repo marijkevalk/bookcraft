@@ -356,4 +356,23 @@ def detect(
             front = False
             st.first_chapter = p.idx
         st.headings.append(Heading(p.idx, t, kind, how, reason, key, p.size, p.bold))
+    # a bold line a list follows directly (no blank between) introduces that
+    # list and is no tussenkopje: it belongs to the block (2026-12-02)
+    all_by_idx = sorted(doc.paragraphs, key=lambda q: q.idx)
+    pos = {q.idx: n for n, q in enumerate(all_by_idx)}
+    kept: list[int] = []
+    for i in st.lead_ins:
+        n = pos.get(i)
+        intro = False
+        if n is not None:
+            blank = False
+            for q in all_by_idx[n + 1 :]:
+                if q.empty:
+                    blank = True
+                    continue
+                intro = not blank and q.list_item
+                break
+        if not intro:
+            kept.append(i)
+    st.lead_ins = kept
     return st
