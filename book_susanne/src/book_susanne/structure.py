@@ -396,3 +396,51 @@ def detect(
             st.first_chapter = p.idx
         st.headings.append(Heading(p.idx, t, kind, how, reason, key, p.size, p.bold))
     return st
+
+
+_BREAK_CLOSERS = ".!?…:;“”\"'’»«)"
+_BREAK_OPENERS = "(„€$"
+
+
+def _join_break(before: str, after: str) -> str | None:
+    """How to treat a manual line break: " " joins with a space, "" joins
+    directly (a word divided at the line end), None keeps the break.
+
+    Deliberate breaks end on finished text (sentence punctuation, a closing
+    quote) or a header-like word; the author's stray breaks sit mid-sentence:
+    the text before the break ends on a lowercase word or a digit
+    (2026-12-04)."""
+    b = before.rstrip()
+    a = after.lstrip()
+    if not b or not a:
+        return None
+    if b[-1] in _BREAK_CLOSERS:
+        return None
+    if b[-1] == "-" and len(b) > 1 and b[-2].islower() and a[:1].islower():
+        return ""
+    last = b.split()[-1]
+    if last[:1].islower() or last[:1].isdigit():
+        return " "
+    return None
+
+
+def join_soft_breaks(text: str, break_italics: list[bool] | None = None) -> str:
+    """Apply _join_break to every manual line break in a paragraph's text.
+    A break inside an italic run (a quote's or letter's display break) is
+    kept regardless; every decision looks at the original text."""
+    parts = text.split("\n")
+    if len(parts) == 1:
+        return text
+    hows: list[str | None] = []
+    for i in range(len(parts) - 1):
+        how: str | None = None
+        if not (break_italics and i < len(break_italics) and break_italics[i]):
+            how = _join_break("\n".join(parts[: i + 1]), "\n".join(parts[i + 1 :]))
+        hows.append(how)
+    out = parts[0]
+    for how, nxt in zip(hows, parts[1:], strict=True):
+        if how is None:
+            out += "\n" + nxt
+        else:
+            out = out.rstrip() + how + nxt.lstrip()
+    return out

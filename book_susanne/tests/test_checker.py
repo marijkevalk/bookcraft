@@ -428,3 +428,22 @@ def test_ebook_mode_line_breaks_become_paragraphs(
     }
     assert results["1.1"].status == checker.PASSED, results["1.1"].items
     assert results["1.5"].status == checker.PASSED, results["1.5"].items
+
+
+def test_join_soft_breaks_rules() -> None:
+    from book_susanne.structure import join_soft_breaks
+
+    # mid-sentence: before ends on a lowercase word or digit -> joined
+    assert join_soft_breaks("mit einem EBITDA von \n10 Mio.") == "mit einem EBITDA von 10 Mio."
+    # a word divided at the line end joins directly
+    assert join_soft_breaks("durch Black-\nstone Group") == "durch Black-stone Group"
+    # finished text before the break stays: quote attribution
+    t = "\u201eEin Zitat.\u201c\nAnonymes Zitat"
+    assert join_soft_breaks(t) == t
+    # a header-like line (capitalised, no punctuation) keeps its break
+    t = "Pensionsfonds\nSie verwalten die Altersvorsorge."
+    assert join_soft_breaks(t) == t
+    # an italic break is kept regardless of the text rule
+    t = "und kein\nEnde mit mehr"
+    assert join_soft_breaks(t, [True]) == t
+    assert join_soft_breaks(t, [False]) == "und kein Ende mit mehr"

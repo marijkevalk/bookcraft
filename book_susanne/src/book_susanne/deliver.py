@@ -73,6 +73,7 @@ def changes(res: formatter.FormatResult, mode: str) -> list[tuple[str, str, int]
         ("0.23", "Quotations in \u201e\u2026\u201c set in italics", c["0.23"]),
         ("0.24", "Chapter and figure references made clickable", c["0.24"]),
         ("0.25", "List explanations indented under their item", c["0.25"]),
+        ("0.26", "Mid-sentence line breaks joined", c["0.26"]),
         ("0.15", "Subchapter numbers followed by a tab (hanging indent)", len(res.number_tabs)),
         ("0.16", "Caption sources and images on their own line", c["0.16"]),
         (

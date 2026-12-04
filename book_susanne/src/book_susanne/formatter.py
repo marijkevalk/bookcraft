@@ -26,7 +26,7 @@ from docx.shared import Cm, Emu, Pt
 from docx.text.paragraph import Paragraph
 
 from book_susanne import ooxml
-from book_susanne.structure import Structure, lead_in_text, norm, quote_spans
+from book_susanne.structure import Structure, _join_break, lead_in_text, norm, quote_spans
 
 WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -776,6 +776,50 @@ def _strip_edge_breaks(p: Any) -> int:
                 break
             break
     return removed
+
+
+def _join_soft_breaks(el: Any) -> int:
+    """The author's stray mid-sentence line breaks become spaces (0.26);
+    structure._join_break decides, a word divided at the line end joins
+    directly. Deliberate breaks (quote attributions, header lines) stay."""
+    brs = [b for b in el.iter(qn("w:br")) if b.get(qn("w:type")) in (None, "textWrapping")]
+    if not brs:
+        return 0
+    segs: list[str] = []
+    cur = ""
+    brset = set(map(id, brs))
+    for node in el.iter():
+        if node.tag == qn("w:t") and node.text:
+            cur += node.text
+        elif id(node) in brset:
+            segs.append(cur)
+            cur = ""
+    segs.append(cur)
+    joined = 0
+    for i, br in enumerate(brs):
+        run = br.getparent()
+        if run is not None and run.find(f"{qn('w:rPr')}/{qn('w:i')}") is not None:
+            continue  # a quote's or letter's display break
+        before = "\n".join(segs[: i + 1])
+        after = "\n".join(segs[i + 1 :])
+        how = _join_break(before, after)
+        if how is None:
+            continue
+        parent = br.getparent()
+        if parent is None:
+            continue
+        if (
+            how == " "
+            and not before.endswith((" ", "\u00a0"))
+            and not after.startswith((" ", "\u00a0"))
+        ):
+            t = OxmlElement("w:t")
+            t.set(qn("xml:space"), "preserve")
+            t.text = " "
+            parent.insert(list(parent).index(br), t)
+        parent.remove(br)
+        joined += 1
+    return joined
 
 
 def _remove_page_breaks(p: Any) -> int:
@@ -2266,6 +2310,7 @@ def format_book(
         # they carry display layout such as the arrow lines under list items
         for r in el.iter(qn("w:r")):
             _clean_run(r, lang)
+        result.changes["0.26"] += _join_soft_breaks(el)
         list_item = _keep_list_numbering(el, doc)
         if list_item:
             left_tw = str(round(layout["list"]["indent_cm"] * 566.93))

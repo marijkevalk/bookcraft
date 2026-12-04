@@ -25,7 +25,7 @@ from typing import Any
 from lxml import etree
 
 from book_susanne import docxread
-from book_susanne.structure import norm, quote_spans
+from book_susanne.structure import join_soft_breaks, norm, quote_spans
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -224,6 +224,8 @@ class StreamPara:
     in_table: bool
     list_item: bool = False  # a real Word list (numPr): keeps its breaks in the e-book
     italic: bool = False  # all-italic (a quote or letter line): keeps its breaks too
+    # for each manual line break, whether its run is italic (0.26 skips those)
+    break_italics: list[bool] = field(default_factory=list)
 
 
 def text_stream(path: Path) -> list[StreamPara]:
@@ -241,6 +243,7 @@ def text_stream(path: Path) -> list[StreamPara]:
     skip_depth = 0
     table_depth = 0
     buf: list[str] = []
+    brk_ital: list[bool] = []
     style = ""
 
     def generated_field_open() -> bool:
@@ -263,6 +266,7 @@ def text_stream(path: Path) -> list[StreamPara]:
         if tag == "p" and el.tag == _w("p"):
             if event == "start":
                 buf = []
+                brk_ital = []
                 ps = el.find(f"{_w('pPr')}/{_w('pStyle')}")
                 style = ps.get(_w("val")) if ps is not None else ""
                 listed = el.find(f"{_w('pPr')}/{_w('numPr')}") is not None or bool(
@@ -277,7 +281,9 @@ def text_stream(path: Path) -> list[StreamPara]:
                 ital = bool(runs) and all(
                     r.find(f"{_w('rPr')}/{_w('i')}") is not None for r in runs
                 )
-                out.append(StreamPara("".join(buf), style or "", table_depth > 0, listed, ital))
+                out.append(
+                    StreamPara("".join(buf), style or "", table_depth > 0, listed, ital, brk_ital)
+                )
             continue
         if event != "start" or skip_depth:
             continue
@@ -304,6 +310,12 @@ def text_stream(path: Path) -> list[StreamPara]:
             buf.append("\t")
         elif tag in ("br", "cr") and el.get(_w("type")) not in ("page", "column"):
             buf.append("\n")
+            run_el = el.getparent()
+            brk_ital.append(
+                run_el is not None
+                and etree.QName(run_el).localname == "r"
+                and run_el.find(f"{_w('rPr')}/{_w('i')}") is not None
+            )
         elif tag == "noBreakHyphen":
             buf.append("‑")
         elif tag == "softHyphen":
@@ -326,6 +338,10 @@ def _paras(stream: list[StreamPara], ctx: Context, original: bool) -> list[str]:
     remove = Counter(ctx.removed_paragraphs) if original else Counter()
     for p in stream:
         t = p.text
+        if original and "\n" in t and not p.in_table:
+            # the formatter joined the author's stray mid-sentence breaks
+            # (0.26); the same shared rule canonicalises the original
+            t = join_soft_breaks(t, p.break_italics)
         if remove[norm(t)] > 0:
             remove[norm(t)] -= 1
             continue
@@ -744,8 +760,19 @@ def check_lists(orig: docxread.Doc, out: docxread.Doc, mode: str = "print") -> l
     def first(t: str) -> str:
         return t.split("\n")[0] if mode == "ebook" else t
 
-    a = [norm(first(p.text)) for p in orig.all_paragraphs() if p.list_item and p.text.strip()]
-    b = [norm(first(p.text)) for p in out.all_paragraphs() if p.list_item and p.text.strip()]
+    # the formatter joined stray mid-sentence breaks inside items (0.26);
+    # a break in an italic run stays, so both sides are canonicalised with
+    # the same shared rule and compared modulo those joins
+    a = [
+        norm(first(join_soft_breaks(p.text)))
+        for p in orig.all_paragraphs()
+        if p.list_item and p.text.strip()
+    ]
+    b = [
+        norm(first(join_soft_breaks(p.text)))
+        for p in out.all_paragraphs()
+        if p.list_item and p.text.strip()
+    ]
     return [
         Result(
             "5.1",
