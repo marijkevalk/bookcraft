@@ -1883,15 +1883,15 @@ def _link_references(
         t = _para_text(p)
         hits: list[tuple[int, int, str]] = []
         for m in rx_kap.finditer(t):
-            mark = num_to_mark.get(m.group(1))
-            if mark:
-                hits.append((m.start(), m.end(), mark))
+            mk = num_to_mark.get(m.group(1))
+            if mk:
+                hits.append((m.start(), m.end(), mk))
         for m in rx_fig.finditer(t):
             if m.start() == 0:
                 continue  # a caption line names itself
-            mark = fig_to_mark.get(m.group(1))
-            if mark:
-                hits.append((m.start(), m.end(), mark))
+            mk = fig_to_mark.get(m.group(1))
+            if mk:
+                hits.append((m.start(), m.end(), mk))
         for i, j, mark in sorted(hits, reverse=True):
             # align run boundaries (at most two splits), newest-first so the
             # earlier offsets stay valid
