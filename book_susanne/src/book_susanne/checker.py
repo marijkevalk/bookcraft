@@ -25,7 +25,7 @@ from typing import Any
 from lxml import etree
 
 from book_susanne import docxread
-from book_susanne.structure import norm
+from book_susanne.structure import norm, quote_spans
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -208,6 +208,8 @@ class Context:
     colon_headings: set[str] = field(default_factory=set)
     # attribution lines the e-book split out of their quote list item
     attr_tails: set[str] = field(default_factory=set)
+    # quotes the formatter set in italics (0.23): norm original text
+    quote_italics: set[str] = field(default_factory=set)
 
 
 # --------------------------------------------------------------------------- #
@@ -570,7 +572,10 @@ def generated(p: docxread.Para) -> bool:
 
 
 def _char_flags(
-    doc: docxread.Doc, removed: list[str], colon_headings: set[str] | frozenset[str] = frozenset()
+    doc: docxread.Doc,
+    removed: list[str],
+    colon_headings: set[str] | frozenset[str] = frozenset(),
+    quote_italics: set[str] | frozenset[str] = frozenset(),
 ) -> list[tuple[str, frozenset[str]]]:
     """(character, flags) for every non-whitespace character of the body text,
     in order — paragraphs removed on purpose left out (first occurrence each);
@@ -587,6 +592,17 @@ def _char_flags(
         chars = [(ch, flags) for text, flags, _font in p.runs for ch in text if not ch.isspace()]
         if key in colon_headings and chars and chars[-1][0] == ":":
             chars.pop()
+        if key in quote_italics:
+            # the quotation was set in italics on purpose (0.23): lift the
+            # original the same way, so only real differences remain
+            nws = [n for n, ch in enumerate(p.text) if not ch.isspace()]
+            pos_of = {raw: k for k, raw in enumerate(nws)}
+            for i, j in quote_spans(p.text):
+                for raw in range(i, j):
+                    k = pos_of.get(raw)
+                    if k is not None and k < len(chars):
+                        ch, fl = chars[k]
+                        chars[k] = (ch, frozenset(fl | {"italic"}))
         out.extend(chars)
     return out
 
@@ -597,7 +613,7 @@ def check_emphasis(
     """Emphasis on exactly the same characters. `styled` are paragraph texts
     whose look is set by an agreed style (headings, captions) — their bold is
     the style's, so only italic, underline, super/subscript and caps count there."""
-    a = _char_flags(orig, ctx.removed_paragraphs, ctx.colon_headings)
+    a = _char_flags(orig, ctx.removed_paragraphs, ctx.colon_headings, ctx.quote_italics)
     b = _char_flags(out, [])
     res = []
     if "".join(c for c, _ in a) != "".join(c for c, _ in b):

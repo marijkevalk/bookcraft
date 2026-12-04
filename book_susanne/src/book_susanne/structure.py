@@ -234,6 +234,25 @@ def _classify(p: Para, b: float, front: bool, numbered_only: bool = False) -> tu
     return "text", "rule", ""
 
 
+def quote_spans(t: str, min_len: int = 40) -> list[tuple[int, int]]:
+    """Citation spans: every \u201e...\u201c pair of at least `min_len` characters —
+    a short quoted term ("Exit-Stau") or a title is not a citation
+    (2026-12-04, the author's wish: citations in quotes are always italic)."""
+    spans = []
+    i = 0
+    while True:
+        a = t.find("\u201e", i)
+        if a < 0:
+            break
+        b = t.find("\u201c", a + 1)
+        if b < 0:
+            break
+        if b + 1 - a >= min_len:
+            spans.append((a, b + 1))
+        i = b + 1
+    return spans
+
+
 def lead_in_text(t: str, bold: bool) -> bool:
     """A tussenkopje (2026-12-02, Marijke): a bold one-liner judged by its
     ending - a question, a colon or no punctuation announces a section; a full

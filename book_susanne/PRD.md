@@ -399,6 +399,7 @@ folder, `web/`, at the repo root (I6).
 - 2026-12-02 — **Headerless tables align their first value**: the first row's cell in a numeric column is right-aligned when it is itself numeric (the smoothie 50.000 €); a real header title stays left.
 - 2026-12-04 — **The author's reconciled file (v2) formats clean**: tracked changes are accepted up front (Opus delivered an accepted copy; tool-side acceptance can follow), INCLUDEPICTURE-linked images become embedded images (0.22 — they were exactly the re-pasted low-dpi set), and a Word field TOC is replaced like a typed one (scan strips trailing page numbers; 1.9/13.7 exempt TOC-internal PAGEREF/HYPERLINK fields and INCLUDEPICTURE).
 - 2026-12-04 — **German style names recognised** (Listenabsatz = List Paragraph) in the list pass; 15.10 accepts the deliberate paragraph distance; source entries (bulleted, with italic titles) never give up a "tail" — gate 0 and full re-run reproducibility on the real v2 file.
+- 2026-12-04 — **Citations in quotes are always italic (0.23)**, the author's wish: every „…“ span of citation length (≥ 40 chars) in body text and list quotes is set in italics, also when the sentence continues after the closing quote; quoted terms, titles, source entries, kopjes stay. The 2.1 italic check lifts the original over the same spans, so only real differences remain. 13 paragraphs changed in v2; gate clean, reproducibility holds.
 
 ## Open questions
 

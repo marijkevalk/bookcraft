@@ -26,7 +26,7 @@ from docx.shared import Cm, Emu, Pt
 from docx.text.paragraph import Paragraph
 
 from book_susanne import ooxml
-from book_susanne.structure import Structure, lead_in_text, norm
+from book_susanne.structure import Structure, lead_in_text, norm, quote_spans
 
 WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -58,6 +58,9 @@ class FormatResult:
     changes: Counter[str] = field(default_factory=Counter)  # allowed change id → count (PRD 0.x)
     colon_headings: set[str] = field(default_factory=set)  # norm original text, ":" stripped (0.21)
     attr_tails: set[str] = field(default_factory=set)  # attribution lines split out of list items
+    quote_italics: set[str] = field(
+        default_factory=set
+    )  # norm text of quotes set in italics (0.23)
 
 
 # --------------------------------------------------------------------------- #
@@ -1759,6 +1762,95 @@ def _split_attr_tail_of_item(p: Any, doc: Any, attr_max: int, changes: Counter[s
     return tail_p
 
 
+def _run_ranges(p: Any) -> list[tuple[Any, int, int]]:
+    """Text-bearing runs with their character range, counted like _para_text."""
+    out = []
+    pos = 0
+    for r in p.iter(qn("w:r")):
+        if r.getparent().tag == qn("w:del") or any(
+            a.tag == qn("w:txbxContent") for a in r.iterancestors()
+        ):
+            continue
+        length = 0
+        for c in r:
+            tag = ooxml._local(c)
+            if tag == "t":
+                length += len(c.text or "")
+            elif (
+                tag in ("br", "cr") and c.get(qn("w:type")) not in ("page", "column")
+            ) or tag == "tab":
+                length += 1
+        if length:
+            out.append((r, pos, pos + length))
+        pos += length
+    return out
+
+
+def _italicize_quotes(
+    doc: Any,
+    roles: dict[str, str],
+    sources_items: set[Any],
+    changes: Counter[str],
+    quote_italics: set[str],
+) -> None:
+    """Citations in quotation marks are always italic (0.23, 2026-12-04, the
+    author's wish): every \u201e...\u201c span of citation length, also when the
+    sentence continues after the closing quote. Terms, titles and source
+    entries stay as they are."""
+    allowed = {roles["body"], roles["list"]}
+    for p in doc.element.body.iterchildren():
+        if p.tag != qn("w:p") or p in sources_items:
+            continue
+        if _style_name(p, doc) not in allowed:
+            continue
+        spans = quote_spans(_para_text(p))
+        if not spans:
+            continue
+        changed = False
+        aborted = False
+        for i, j in spans:
+            # align run boundaries to the span (at most two splits)
+            for _ in range(4):
+                straddle = next(
+                    (
+                        (r, start)
+                        for r, start, end in _run_ranges(p)
+                        if start < i < end or start < j < end
+                    ),
+                    None,
+                )
+                if straddle is None:
+                    break
+                r, start = straddle
+                if not ooxml.plain_text_run(r):
+                    aborted = True
+                    break
+                off = (i - start) if start < i else (j - start)
+                ooxml.split_run(r, off)
+            if aborted:
+                break
+            for r, start, end in _run_ranges(p):
+                if start >= i and end <= j:
+                    rp = r.find(qn("w:rPr"))
+                    if rp is None:
+                        rp = OxmlElement("w:rPr")
+                        r.insert(0, rp)
+                    for tag in ("w:i", "w:iCs"):
+                        el2 = rp.find(qn(tag))
+                        if el2 is None:
+                            el2 = OxmlElement(tag)
+                            rp.append(el2)
+                            changed = True
+                        elif el2.get(qn("w:val")) in ("0", "false"):
+                            el2.attrib.pop(qn("w:val"))
+                            changed = True
+        if aborted:
+            continue
+        if changed:
+            changes["0.23"] += 1
+        quote_italics.add(norm(_para_text(p)))
+
+
 def _resolve_linked_images(doc: Any, changes: Counter[str]) -> None:
     """An INCLUDEPICTURE field links an image to a path on the author's own
     computer; Word keeps a cached copy in the file. The cached image becomes a
@@ -2153,6 +2245,8 @@ def format_book(
             sp.set(qn("w:after"), "0")
             ooxml.child(ooxml.ppr(prev_quote), "w:keepNext", ooxml.PPR_ORDER)
         prev_quote = el if not _is_attribution(el, attr_max) else None
+
+    _italicize_quotes(doc, roles, sources_items, result.changes, result.quote_italics)
 
     # the manuscript sometimes breaks one sentence over two paragraphs (a
     # paste artefact): the first part ends without punctuation and the second
