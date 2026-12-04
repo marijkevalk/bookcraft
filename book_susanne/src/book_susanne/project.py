@@ -25,6 +25,8 @@ from typing import Any
 
 import yaml
 
+from book_susanne import revisions
+
 BOOKS_ROOT = Path(os.environ.get("BOOK_SUSANNE_BOOKS", "/srv/bookcraft/books"))
 _VERSION_RE = re.compile(r"^v(\d{3})-.+\.docx$")
 
@@ -148,8 +150,14 @@ class Book:
         target = self.root / "original" / f"v{n:03d}-{bare}"
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(manuscript, target)
+        # unaccepted Word revisions hold two truths at once: the stored
+        # original is the document as Word shows it (2026-12-04)
+        accepted = revisions.accept_tracked_changes(target)
         target.chmod(stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
-        versions.append({"file": target.name, "sha256": sha256(target)})
+        entry: dict[str, Any] = {"file": target.name, "sha256": sha256(target)}
+        if accepted:
+            entry["accepted_changes"] = accepted
+        versions.append(entry)
         self.versions_path.write_text(json.dumps(versions, indent=2) + "\n")
         return target
 

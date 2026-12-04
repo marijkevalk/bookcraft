@@ -36,6 +36,47 @@ def test_init_copies_the_original_read_only(tmp_path: Path, manuscript: Path) ->
     assert book.settings()["language"] == "de-DE"
 
 
+def test_tracked_changes_are_accepted_at_init(tmp_path: Path, manuscript: Path) -> None:
+    import zipfile
+
+    from lxml import etree
+
+    W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    # plant a tracked insertion and deletion in a copy of the fixture
+    with zipfile.ZipFile(manuscript) as z:
+        items = {i.filename: z.read(i.filename) for i in z.infolist()}
+    doc = etree.fromstring(items["word/document.xml"])
+    body = doc.find(W + "body")
+    p = etree.SubElement(body, W + "p")
+    ins = etree.SubElement(p, W + "ins")
+    ins.set(W + "id", "1")
+    ins.set(W + "author", "t")
+    r = etree.SubElement(ins, W + "r")
+    t = etree.SubElement(r, W + "t")
+    t.text = "Eingefuegter Satz."
+    dele = etree.SubElement(p, W + "del")
+    dele.set(W + "id", "2")
+    dele.set(W + "author", "t")
+    r2 = etree.SubElement(dele, W + "r")
+    dt = etree.SubElement(r2, W + "delText")
+    dt.text = "Geloeschter Satz."
+    items["word/document.xml"] = etree.tostring(doc)
+    src = tmp_path / "tracked.docx"
+    with zipfile.ZipFile(src, "w") as z:
+        for name, data in items.items():
+            z.writestr(name, data)
+    book_dir = _init(tmp_path, src)
+    stored = next((book_dir / "original").glob("v001-*.docx"))
+    x = zipfile.ZipFile(stored).read("word/document.xml")
+    assert b"<w:ins " not in x and b"<w:del " not in x
+    assert "Eingefuegter Satz." in x.decode()
+    assert "Geloeschter Satz." not in x.decode()
+    import json as _json
+
+    versions = _json.loads((book_dir / "original" / "versions.json").read_text())
+    assert versions[0].get("accepted_changes", 0) >= 2
+
+
 def test_analyze_writes_a_new_round_each_time(tmp_path: Path, manuscript: Path) -> None:
     book_dir = _init(tmp_path, manuscript)
     for n in (1, 2):
