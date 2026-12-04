@@ -403,6 +403,7 @@ folder, `web/`, at the repo root (I6).
 - 2026-12-04 — **Chapter and figure references are clickable (0.24)**: "Kapitel 6.2" / "Abbildung 3.8" in the running text link to the heading's or caption's own bookmark (11 links in v2, all targets exist); 10.1 ignores links to our own bookmarks on both sides; re-runs never double-wrap.
 - 2026-12-04 — **Tracked changes are accepted at upload** (`revisions.accept_tracked_changes`, called from `add_version`): the stored original is the document as Word shows it — insertions kept, deletions dropped, format-change records resolved, deleted paragraph marks merged; `versions.json` records how many were accepted. The raw author v2 (309 revisions) now formats clean straight from upload.
 - 2026-12-04 — **List explanations hang under their item (0.25)**: a plain paragraph between two items of the same list gets the list's text indent — it is the item's own explanation (Kristiaan's p. 57, Marktnachfrage/Wettbewerbsumfeld) — unless it ends in a colon, which announces the next list. The stray-indent cleanup now leaves these sandwiched paragraphs alone. On pe-buch v2 exactly 2 paragraphs are touched; all 8 colon intros stay at the margin.
+- 2026-12-04 — **A list item never splits across a page** (`w:keepLines` on every real bulleted item): the bracketed tail of the Kundenbindung item landed alone on the next page. Headings already kept their lines; list items now do too.
 
 ## Open questions
 

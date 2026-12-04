@@ -2284,6 +2284,10 @@ def format_book(
                 for ce in rpr_mark.findall(qn("w:color")):
                     rpr_mark.remove(ce)
         _clean_paragraph(el, keep=("ind",))
+        if list_item:
+            # a list item never splits across a page: the bracketed tail of
+            # the Kundenbindung item landed alone on the next page (2026-12-04)
+            ooxml.child(ooxml.ppr(el), "w:keepLines", ooxml.PPR_ORDER)
         if idx in lead_idx:
             # a bold one-line tussenkopje: air above, bound to its section,
             # always at the margin; a follow-up lead-in line sits at normal
