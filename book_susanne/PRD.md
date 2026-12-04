@@ -397,6 +397,8 @@ folder, `web/`, at the repo root (I6).
 - 2026-12-02 — **Tussenkopjes are bold** (final): a plain sentence ending in a colon (a quote introduction: "… erklärt Julia Bernhardt:") is body text; only the unmistakable label pattern ("Risiko 1: …") counts unbolded. 38 lead-ins in pe-buch; this also restored full re-run reproducibility (14.4 passes on the real book).
 - 2026-12-02 — **Tussenkopje rule, settled**: the first rule restored (bold one-liner; ?/: up to 160, bare up to 80; ./!/= stay text) plus one addition: an unbolded SHORT fragment (≤ 6 words, ≤ 60 chars) ending in : or ? ("Hier ein Beispiel:", "Beispiel ohne/mit Leverage-Effekt:") counts too — a full sentence ending in a colon (a quote introduction) never does. 45 lead-ins in pe-buch.
 - 2026-12-02 — **Headerless tables align their first value**: the first row's cell in a numeric column is right-aligned when it is itself numeric (the smoothie 50.000 €); a real header title stays left.
+- 2026-12-04 — **The author's reconciled file (v2) formats clean**: tracked changes are accepted up front (Opus delivered an accepted copy; tool-side acceptance can follow), INCLUDEPICTURE-linked images become embedded images (0.22 — they were exactly the re-pasted low-dpi set), and a Word field TOC is replaced like a typed one (scan strips trailing page numbers; 1.9/13.7 exempt TOC-internal PAGEREF/HYPERLINK fields and INCLUDEPICTURE).
+- 2026-12-04 — **German style names recognised** (Listenabsatz = List Paragraph) in the list pass; 15.10 accepts the deliberate paragraph distance; source entries (bulleted, with italic titles) never give up a "tail" — gate 0 and full re-run reproducibility on the real v2 file.
 
 ## Open questions
 

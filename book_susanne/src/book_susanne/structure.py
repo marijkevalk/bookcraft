@@ -306,10 +306,14 @@ def detect(
             first = None
             for q in paras[j + 1 :]:
                 t = norm(q.text)
+                # a Word field TOC writes "1. Titel<tab>7": strip the trailing
+                # page number when comparing, so the real chapter heading still
+                # ends the scan (2026-12-04)
+                bare = re.sub(r"[\s\u00a0]+\d+$", "", t)
                 if first is not None and t == first:
                     break
                 if first is None:
-                    first = t
+                    first = bare or t
                 entries.append(q.idx)
                 if len(entries) > 400:
                     break

@@ -1228,6 +1228,7 @@ def _ebook_paragraphs(
     lead_style: str | None = None,
     body_style: str | None = None,
     attr_tails: set[str] | None = None,
+    sources_items: set[Any] | None = None,
 ) -> None:
     """E-book: every manual line break becomes a paragraph break (0.5) — headings
     excepted (a split heading would be two headings; 13.2 reports one)."""
@@ -1244,7 +1245,11 @@ def _ebook_paragraphs(
             # Exception: a trailing attribution line steps out of the list
             # (the Marc Thiery source); _multiline ignored this break, so the
             # list spacing matches on a re-run.
-            tail_p = _split_attr_tail_of_item(p, doc, attr_max, changes)
+            tail_p = None
+            if not (sources_items and p in sources_items):
+                # a source entry also mixes italic titles and short lines —
+                # only real quote items give up their attribution (2026-12-04)
+                tail_p = _split_attr_tail_of_item(p, doc, attr_max, changes)
             if tail_p is not None and attr_tails is not None:
                 attr_tails.add(norm(_para_text(tail_p)))
             if tail_p is not None and body_style is not None:
@@ -1754,6 +1759,36 @@ def _split_attr_tail_of_item(p: Any, doc: Any, attr_max: int, changes: Counter[s
     return tail_p
 
 
+def _resolve_linked_images(doc: Any, changes: Counter[str]) -> None:
+    """An INCLUDEPICTURE field links an image to a path on the author's own
+    computer; Word keeps a cached copy in the file. The cached image becomes a
+    normal embedded image and the field goes (0.22, 2026-12-04) — the picture
+    is the book's own from here on."""
+    for p in list(doc.element.body.iter(qn("w:p"))):
+        runs = list(p.iter(qn("w:r")))
+        instr = "".join(i.text or "" for r in runs for i in r.findall(qn("w:instrText")))
+        if "INCLUDEPICTURE" not in instr:
+            continue
+        depth = 0
+        removed = False
+        for r in runs:
+            fc = r.find(qn("w:fldChar"))
+            it = r.find(qn("w:instrText"))
+            kind = fc.get(qn("w:fldCharType")) if fc is not None else None
+            if kind == "begin":
+                depth += 1
+            drop = (
+                fc is not None or (it is not None and "INCLUDEPICTURE" in (it.text or ""))
+            ) and r.find(f".//{qn('w:drawing')}") is None
+            if drop:
+                r.getparent().remove(r)
+                removed = True
+            if kind == "end":
+                depth -= 1
+        if removed:
+            changes["0.22"] += 1
+
+
 def _newlines_to_breaks(doc: Any) -> None:
     """A literal newline character inside a text run (a paste artefact) is a
     line break in every reader; it becomes a real <w:br/>, so every pass sees
@@ -1799,6 +1834,8 @@ def format_book(
     sample-page variants."""
     doc = Document(str(original))
     ebook = mode == "ebook"
+    early_changes: Counter[str] = Counter()
+    _resolve_linked_images(doc, early_changes)
     lang = layout.get("language", "de-DE")
     roles = setup_styles(doc, layout, mode, body)
     labels = layout["labels"].get(lang.split("-")[0].lower()) or layout["labels"]["de"]
@@ -1814,6 +1851,8 @@ def format_book(
     prev_was_lead = False
     title_lines = set(st.title_lines)
     result = FormatResult(out, [], set(), [])
+    sources_items: set[Any] = set()
+    result.changes.update(early_changes)
     # the automatic contents goes as deep as the author's typed contents did:
     # x.y.z entries there mean the third level belongs in it (2026-12-02)
     typed_texts = [
@@ -2100,6 +2139,8 @@ def format_book(
                 _set_style(el, doc, roles["sources"])
         elif list_item or _style_name(el, doc) == "List Paragraph":
             _set_style(el, doc, roles["list"])
+            if sources_section:
+                sources_items.add(el)
         else:
             _set_style(el, doc, roles["body"])
         if prev_quote is not None and (
@@ -2192,13 +2233,20 @@ def format_book(
             return False
         return len(t) > multiline_chars or t[:1].isupper()
 
+    def _is_list_item_el(e: Any) -> bool:
+        # by numbering or by style name — German Word names it "Listenabsatz"
+        # (2026-12-04, the author's reconciled file)
+        return e.find(f"{qn('w:pPr')}/{qn('w:numPr')}") is not None or _style_name(
+            e, doc
+        ).startswith(("List", "Listenabsatz"))
+
     listish: list[bool] = []
     for n, p in enumerate(body_ps0):
         # a stray small indent on a normal paragraph (a manuscript artefact)
         # does not make it a follow-up line: a long sentence that closes with
         # a full stop is its own paragraph and ends the list (2026-12-02)
         listish.append(
-            _style_name(p, doc) == "List Paragraph"
+            _is_list_item_el(p)
             or (n > 0 and listish[n - 1] and _indented(p) and not _sentence_like(p))
         )
         if n > 0 and listish[n - 1] and not listish[n] and _indented(p) and _sentence_like(p):
@@ -2223,10 +2271,7 @@ def format_book(
         # list item is never one (the manuscript may carry a stray indent)
         nxt = body_ps0[n + 1] if n + 1 < len(body_ps0) else None
         follows = (
-            nxt is not None
-            and listish[n + 1]
-            and _indented(nxt)
-            and _style_name(nxt, doc) != "List Paragraph"
+            nxt is not None and listish[n + 1] and _indented(nxt) and not _is_list_item_el(nxt)
         )
         # an item whose text runs over one printed line reads as a paragraph
         long_item = len(norm(_para_text(p0))) > multiline_chars
@@ -2259,9 +2304,7 @@ def format_book(
                     fmt0.keep_with_next = True
                 else:
                     fmt0.space_after = Pt(layout["list"]["after_pt"])
-            elif (
-                _indented(body_ps0[k + 1]) and _style_name(body_ps0[k + 1], doc) != "List Paragraph"
-            ):
+            elif _indented(body_ps0[k + 1]) and not _is_list_item_el(body_ps0[k + 1]):
                 fmt0.space_after = Pt(0)  # its own follow-up line: line distance
             else:
                 fmt0.space_after = Pt(between)
@@ -2385,7 +2428,13 @@ def format_book(
     result.styled |= _tables(doc, roles, layout, mode)
     if ebook:
         _ebook_paragraphs(
-            doc, result.changes, attr_max, roles["lead_in"], roles["body"], result.attr_tails
+            doc,
+            result.changes,
+            attr_max,
+            roles["lead_in"],
+            roles["body"],
+            result.attr_tails,
+            sources_items,
         )
     _fit_images(doc, layout, mode)
 

@@ -71,11 +71,20 @@ def check_fields(original: Path, output: Path) -> Result:
     """1.9: fields already in the original show the same result."""
 
     def own(p: Path) -> list[tuple[str, str]]:
-        return [
-            (i, r)
-            for i, r in _fields(_part(p, "word/document.xml"))
-            if not i.upper().startswith(GENERATED_INSTR)
-        ]
+        out = []
+        for i, r in _fields(_part(p, "word/document.xml")):
+            u = i.upper()
+            if u.startswith(GENERATED_INSTR):
+                continue
+            if "INCLUDEPICTURE" in u:
+                # the linked image became an embedded one (0.22); the image
+                # itself is compared by the 6.x checks
+                continue
+            if u.startswith(("PAGEREF", "HYPERLINK")) and "_TOC" in u:
+                # a reference inside a (replaced) table of contents
+                continue
+            out.append((i, r))
+        return out
 
     a, b = own(original), own(output)
     return Result(
@@ -573,7 +582,8 @@ def check_page_refs(original: Path, labels: dict[str, Any]) -> Result:
     found += [
         i
         for i, _ in _fields(_part(original, "word/document.xml"))
-        if i.upper().startswith("PAGEREF")
+        if i.upper().startswith("PAGEREF") and "_TOC" not in i.upper()
+        # references inside a (replaced) table of contents are not the text's
     ]
     return Result(
         "13.7",
@@ -720,7 +730,7 @@ def check_quote_blocks(output: Path) -> Result:
     )
 
 
-def check_list_blocks(output: Path) -> Result:
+def check_list_blocks(output: Path, body_after_pt: float = 8.0) -> Result:
     """15.10: list items are spaced by the style alone — no stray direct spacing
     between the items of a list (2026-11-30, Marijke)."""
     root = _part(output, "word/document.xml")
@@ -752,7 +762,7 @@ def check_list_blocks(output: Path) -> Result:
             nxt_item
             and sp is not None
             and not (
-                sp.get(_w("after")) in (None, "0")
+                sp.get(_w("after")) in (None, "0", str(int(body_after_pt * 20)))
                 and sp.get(_w("before")) in (None, "0")
                 and sp.get(_w("line")) is None
             )
