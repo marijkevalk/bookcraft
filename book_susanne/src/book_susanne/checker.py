@@ -1075,8 +1075,22 @@ def check_notes(orig: docxread.Doc, out: docxread.Doc) -> list[Result]:
 
 
 def check_links(orig: docxread.Doc, out: docxread.Doc, ctx: Context) -> list[Result]:
-    a = [h for p in orig.all_paragraphs() for h in p.hyperlinks if h not in ctx.removed_links]
-    b = [h for p in out.all_paragraphs() if not generated(p) for h in p.hyperlinks]
+    ours = ("_Toc_bs_", "_Fig_bs_")
+    a = [
+        h
+        for p in orig.all_paragraphs()
+        for h in p.hyperlinks
+        if h not in ctx.removed_links and not h.startswith(ours)
+    ]
+    b = [
+        h
+        for p in out.all_paragraphs()
+        if not generated(p)
+        for h in p.hyperlinks
+        # links to our own bookmarks: the contents and the clickable chapter
+        # references (0.24) — not the manuscript's links
+        if not h.startswith(ours)
+    ]
     return [
         Result(
             "10.1",

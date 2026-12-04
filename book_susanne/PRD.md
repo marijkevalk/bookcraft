@@ -400,6 +400,7 @@ folder, `web/`, at the repo root (I6).
 - 2026-12-04 — **The author's reconciled file (v2) formats clean**: tracked changes are accepted up front (Opus delivered an accepted copy; tool-side acceptance can follow), INCLUDEPICTURE-linked images become embedded images (0.22 — they were exactly the re-pasted low-dpi set), and a Word field TOC is replaced like a typed one (scan strips trailing page numbers; 1.9/13.7 exempt TOC-internal PAGEREF/HYPERLINK fields and INCLUDEPICTURE).
 - 2026-12-04 — **German style names recognised** (Listenabsatz = List Paragraph) in the list pass; 15.10 accepts the deliberate paragraph distance; source entries (bulleted, with italic titles) never give up a "tail" — gate 0 and full re-run reproducibility on the real v2 file.
 - 2026-12-04 — **Citations in quotes are always italic (0.23)**, the author's wish: every „…“ span of citation length (≥ 40 chars) in body text and list quotes is set in italics, also when the sentence continues after the closing quote; quoted terms, titles, source entries, kopjes stay. The 2.1 italic check lifts the original over the same spans, so only real differences remain. 13 paragraphs changed in v2; gate clean, reproducibility holds.
+- 2026-12-04 — **Chapter and figure references are clickable (0.24)**: "Kapitel 6.2" / "Abbildung 3.8" in the running text link to the heading's or caption's own bookmark (11 links in v2, all targets exist); 10.1 ignores links to our own bookmarks on both sides; re-runs never double-wrap.
 
 ## Open questions
 

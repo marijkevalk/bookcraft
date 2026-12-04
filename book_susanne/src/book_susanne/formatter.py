@@ -1851,6 +1851,83 @@ def _italicize_quotes(
         quote_italics.add(norm(_para_text(p)))
 
 
+def _link_references(
+    doc: Any,
+    result: FormatResult,
+    fig_labels: list[str],
+) -> None:
+    """A chapter or figure reference in the running text ("siehe Kapitel 6.2",
+    "in Abbildung 3.8") becomes a link to the heading's or caption's own
+    bookmark (0.24, 2026-12-04) — the text itself does not change."""
+    num_to_mark: dict[str, str] = {}
+    for _lvl, text, mark in result.toc_entries:
+        m = re.match(r"(\d+(?:\.\d+)*)", text)
+        if m:
+            num_to_mark.setdefault(m.group(1), mark)
+    fig_to_mark: dict[str, str] = {}
+    words = "|".join(re.escape(w) for w in fig_labels) or "Abbildung"
+    for text, mark in result.figure_entries:
+        m = re.match(rf"(?:{words})\s+(\d+\.\d+)", text)
+        if m:
+            fig_to_mark.setdefault(m.group(1), mark)
+    rx_kap = re.compile(r"Kapitel\s+(\d+(?:\.\d+)*)")
+    rx_fig = re.compile(rf"(?:{words})\s+(\d+\.\d+)")
+    for p in list(doc.element.body.iterchildren()):
+        if p.tag != qn("w:p"):
+            continue
+        name = _style_name(p, doc)
+        if name.startswith(("Heading", "toc", "Caption", "BS")) or name.lower().startswith(
+            ("überschrift", "tableoffigures")
+        ):
+            continue
+        t = _para_text(p)
+        hits: list[tuple[int, int, str]] = []
+        for m in rx_kap.finditer(t):
+            mark = num_to_mark.get(m.group(1))
+            if mark:
+                hits.append((m.start(), m.end(), mark))
+        for m in rx_fig.finditer(t):
+            if m.start() == 0:
+                continue  # a caption line names itself
+            mark = fig_to_mark.get(m.group(1))
+            if mark:
+                hits.append((m.start(), m.end(), mark))
+        for i, j, mark in sorted(hits, reverse=True):
+            # align run boundaries (at most two splits), newest-first so the
+            # earlier offsets stay valid
+            aborted = False
+            for _ in range(4):
+                straddle = next(
+                    (
+                        (r, start)
+                        for r, start, end in _run_ranges(p)
+                        if start < i < end or start < j < end
+                    ),
+                    None,
+                )
+                if straddle is None:
+                    break
+                r, start = straddle
+                if not ooxml.plain_text_run(r):
+                    aborted = True
+                    break
+                ooxml.split_run(r, (i - start) if start < i else (j - start))
+            if aborted:
+                continue
+            covered = [r for r, start, end in _run_ranges(p) if start >= i and end <= j]
+            if not covered:
+                continue
+            if any(r.getparent().tag == qn("w:hyperlink") for r in covered):
+                continue  # already linked (a re-run)
+            link = OxmlElement("w:hyperlink")
+            link.set(qn("w:anchor"), mark)
+            link.set(qn("w:history"), "1")
+            covered[0].addprevious(link)
+            for r in covered:
+                link.append(r)
+            result.changes["0.24"] += 1
+
+
 def _resolve_linked_images(doc: Any, changes: Counter[str]) -> None:
     """An INCLUDEPICTURE field links an image to a path on the author's own
     computer; Word keeps a cached copy in the file. The cached image becomes a
@@ -2496,6 +2573,8 @@ def format_book(
         left = ind_prev.get(qn("w:left")) if ind_prev is not None else None
         ind = ooxml.child(ooxml.ppr(lp), "w:ind", ooxml.PPR_ORDER)
         ind.set(qn("w:left"), left or str(int(layout["list"]["indent_cm"] * 566.93)))
+
+    _link_references(doc, result, labels.get("figure", []))
 
     # links: removed on purpose go; in print, link styling goes (Q22)
     for h in list(doc.element.body.iter(qn("w:hyperlink"))):
