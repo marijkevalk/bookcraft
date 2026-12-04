@@ -2420,9 +2420,21 @@ def format_book(
             _is_list_item_el(p)
             or (n > 0 and listish[n - 1] and _indented(p) and not _sentence_like(p))
         )
-        if n > 0 and listish[n - 1] and not listish[n] and _indented(p) and _sentence_like(p):
+        sandwiched = (
+            n > 0 and listish[n - 1] and n + 1 < len(body_ps0) and _is_list_item_el(body_ps0[n + 1])
+        )
+        if (
+            n > 0
+            and listish[n - 1]
+            and not listish[n]
+            and _indented(p)
+            and _sentence_like(p)
+            and not sandwiched
+        ):
             # and that stray indent itself goes: the paragraph after the list
-            # starts at the margin like every other paragraph (2026-12-02)
+            # starts at the margin like every other paragraph (2026-12-02).
+            # A paragraph BETWEEN two items keeps its indent: it is the item's
+            # own explanation (2026-12-04, Kristiaan's p. 57)
             pr0 = p.find(qn("w:pPr"))
             ind0 = pr0.find(qn("w:ind")) if pr0 is not None else None
             if ind0 is not None:
@@ -2480,6 +2492,26 @@ def format_book(
             else:
                 fmt0.space_after = Pt(between)
         n = end + 1
+
+    # a plain paragraph between two items of the same list is the item's own
+    # explanation and hangs under it at the list's text indent — unless it
+    # ends in a colon, which announces the NEXT list (2026-12-04, Kristiaan:
+    # "es gehört alles unter Marktnachfrage bzw. Wettbewerbsumfeld")
+    for n9, p9 in enumerate(body_ps0):
+        if listish[n9] or n9 == 0 or n9 + 1 >= len(body_ps0):
+            continue
+        if not (listish[n9 - 1] and _is_list_item_el(body_ps0[n9 + 1])):
+            continue
+        t9 = norm(_para_text(p9))
+        if not t9 or t9.rstrip('\u201c\u201d"\u00bb\u00ab')[-1:] == ":":
+            continue
+        if _style_name(p9, doc) != roles["body"]:
+            continue
+        ind9 = ooxml.child(ooxml.ppr(p9), "w:ind", ooxml.PPR_ORDER)
+        ind9.set(qn("w:left"), str(round(layout["list"]["indent_cm"] * 566.93)))
+        ind9.attrib.pop(qn("w:hanging"), None)
+        ind9.attrib.pop(qn("w:firstLine"), None)
+        result.changes["0.25"] += 1
 
     # the fictional letters (an italic block with its own blank lines) keep
     # exactly the manuscript's blank-line rhythm — no style spacing on top —
