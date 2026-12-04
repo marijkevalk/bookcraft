@@ -24,7 +24,7 @@ body:
 
 chapter: {size_pt: 18, bold: true, align: left, new_page: true, start_offset_page: 0.12}
 subchapter: {size_pt: 14, bold: true, before_pt: 24, after_pt: 10, hanging_indent: true}
-subheading: {size_pt: 12, bold: true, before_pt: 16, after_pt: 6}
+subheading: {size_pt: 12, bold: true, before_pt: 16, after_pt: 8}
 caption: {size_pt: 9, label_bold: true, source_size_pt: 8, position: below, source_gap_pt: 2, after_table_pt: 6, after_pt: 12}
 figure: {before_pt: 14, after_pt: 8, caption_gap_pt: 4}
 lead_in: {before_pt: 12}
