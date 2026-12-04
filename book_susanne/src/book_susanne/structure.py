@@ -234,9 +234,10 @@ def _classify(p: Para, b: float, front: bool, numbered_only: bool = False) -> tu
     return "text", "rule", ""
 
 
-def quote_spans(t: str, min_len: int = 40) -> list[tuple[int, int]]:
-    """Citation spans: every \u201e...\u201c pair of at least `min_len` characters —
-    a short quoted term ("Exit-Stau") or a title is not a citation
+def quote_spans(t: str, min_len: int = 20) -> list[tuple[int, int]]:
+    """Citation spans: a \u201e...\u201c pair whose content reads as a sentence —
+    it ends in sentence punctuation before the closing quote and is at least
+    `min_len` characters. A quoted term, title or translation does not
     (2026-12-04, the author's wish: citations in quotes are always italic)."""
     spans = []
     i = 0
@@ -247,7 +248,14 @@ def quote_spans(t: str, min_len: int = 40) -> list[tuple[int, int]]:
         b = t.find("\u201c", a + 1)
         if b < 0:
             break
-        if b + 1 - a >= min_len:
+        content = t[a + 1 : b].rstrip()
+        ref = re.search(r"(Kapitel|Abschnitt)\s+[\d.]+\s*$", t[:a])
+        if (
+            ref is None
+            and len(content) >= min_len
+            and content.endswith((".", "!", "?", "\u2026"))
+        ):
+            # a quoted chapter title after "Kapitel 6.2" is a reference
             spans.append((a, b + 1))
         i = b + 1
     return spans
