@@ -250,11 +250,7 @@ def quote_spans(t: str, min_len: int = 20) -> list[tuple[int, int]]:
             break
         content = t[a + 1 : b].rstrip()
         ref = re.search(r"(Kapitel|Abschnitt)\s+[\d.]+\s*$", t[:a])
-        if (
-            ref is None
-            and len(content) >= min_len
-            and content.endswith((".", "!", "?", "\u2026"))
-        ):
+        if ref is None and len(content) >= min_len and content.endswith((".", "!", "?", "\u2026")):
             # a quoted chapter title after "Kapitel 6.2" is a reference
             spans.append((a, b + 1))
         i = b + 1
