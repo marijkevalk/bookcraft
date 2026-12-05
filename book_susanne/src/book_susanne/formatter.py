@@ -1742,7 +1742,11 @@ def _bookmark_id(doc: Any) -> int:
 
 
 def _toc_paragraphs(
-    doc: Any, instr: str, entries: list[tuple[str, str, str]], pages: dict[str, int]
+    doc: Any,
+    instr: str,
+    entries: list[tuple[str, str, str]],
+    pages: dict[str, int],
+    numbers: bool = True,
 ) -> list[Any]:
     """The field and a pre-filled result: (style, text, bookmark) per entry.
 
@@ -1766,10 +1770,11 @@ def _toc_paragraphs(
             p.append(h)
             holder = h
         holder.append(ooxml.run(text))
-        tab_run = OxmlElement("w:r")
-        tab_run.append(OxmlElement("w:tab"))
-        holder.append(tab_run)
-        holder.append(ooxml.run(str(pages.get(mark, "")) if mark else ""))
+        if numbers:
+            tab_run = OxmlElement("w:r")
+            tab_run.append(OxmlElement("w:tab"))
+            holder.append(tab_run)
+            holder.append(ooxml.run(str(pages.get(mark, "")) if mark else ""))
         if n == len(entries) - 2:
             # the last entry never sits alone on a page (2026-12-02, Marijke)
             ooxml.child(ooxml.ppr(p), "w:keepNext", ooxml.PPR_ORDER)
@@ -2063,6 +2068,7 @@ def format_book(
     body: tuple[float, float] | None = None,
     removed_links: set[str] | None = None,
     pages: dict[str, int] | None = None,
+    toc_numbers: bool = True,
     swaps: dict[str, Path] | None = None,
 ) -> FormatResult:
     """Restyle a copy of `original` into `out` for `mode` ('print' or 'ebook').
@@ -2773,11 +2779,12 @@ def format_book(
                 continue
             Paragraph(cp, doc._body).paragraph_format.keep_with_next = True
 
-    # table of contents (Q6–Q8): replaces the typed one, after its title;
-    # page numbers also in the e-book since 2026-11-30 (Word fills them on opening)
-    toc_instr = f'TOC \\o "1-{result.toc_depth}" \\h \\z \\u'
+    # table of contents (Q6–Q8): replaces the typed one, after its title.
+    # The e-book's contents and lists carry no page numbers (2026-12-05,
+    # Marijke) — \\n keeps Word from refilling them; the paperback keeps them
+    toc_instr = f'TOC \\o "1-{result.toc_depth}" \\h \\z \\u' + ("" if toc_numbers else " \\n")
     entries = [(f"toc {min(lvl, 3)}", txt, mark) for lvl, txt, mark in result.toc_entries]
-    toc_ps = _toc_paragraphs(doc, toc_instr, entries, pages)
+    toc_ps = _toc_paragraphs(doc, toc_instr, entries, pages, numbers=toc_numbers)
     if toc_anchor is None:
         # no typed table of contents: a generated title right before the book starts
         first_h1 = next(
@@ -2810,9 +2817,10 @@ def format_book(
         result.list_titles.append(title)
         block += _toc_paragraphs(
             doc,
-            f'TOC \\h \\z \\c "{label}"',
+            f'TOC \\h \\z \\c "{label}"' + ("" if toc_numbers else " \\n"),
             [("table of figures", t, m) for t, m in items],
             pages,
+            numbers=toc_numbers,
         )
         for p in block:
             final_sect.addprevious(p)

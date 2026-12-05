@@ -258,6 +258,7 @@ def ebook_checks(
     body: tuple[float, float] | None = None,
     swaps: dict[str, Path] | None = None,
     pages: dict[str, int] | None = None,
+    toc_numbers: bool = True,
 ) -> list[Result]:
     ctx = checker.Context(
         "ebook",
@@ -282,6 +283,7 @@ def ebook_checks(
         removed_links=removed_links,
         pages=pages,
         swaps=swaps,
+        toc_numbers=toc_numbers,
     )
     results += checker.check_ebook(out)
     results += [

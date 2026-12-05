@@ -62,9 +62,18 @@ def build(
     removed_links: set[str] | None = None,
     render_pdf: bool = True,
     swaps: dict[str, Path] | None = None,
+    toc_numbers: bool = True,
 ) -> Built:
     res = format_book(
-        original, out_docx, st, layout, mode, body=body, removed_links=removed_links, swaps=swaps
+        original,
+        out_docx,
+        st,
+        layout,
+        mode,
+        body=body,
+        removed_links=removed_links,
+        swaps=swaps,
+        toc_numbers=toc_numbers,
     )
     if not render_pdf or not render.available():
         return Built(res, out_docx, None, None, "not rendered (LibreOffice not available)")
@@ -81,6 +90,7 @@ def build(
         removed_links=removed_links,
         pages=pages,
         swaps=swaps,
+        toc_numbers=toc_numbers,
     )
     pdf = render.to_pdf(out_docx, workdir)
     return Built(res, out_docx, pdf, render.page_count(pdf), toc_pages=pages)

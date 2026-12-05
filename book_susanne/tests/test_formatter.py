@@ -318,9 +318,12 @@ def test_format_command(manuscript: Path, tmp_path: Path) -> None:
         if br.get(qn("w:type")) in (None, "textWrapping"):
             p = next(a for a in br.iterancestors() if a.tag == qn("w:p"))
             assert p.find(f"{qn('w:pPr')}/{qn('w:numPr')}") is not None
-    # the e-book's table of contents has the page-number slot (Word fills it on opening)
+    # the e-book's contents carry no page numbers (2026-12-05) — titles and
+    # links only; the paperback keeps the numbered slots
     toc_ps = [p for p in ebook.paragraphs if p.style.name.lower() in ("toc 1", "toc 2")]
-    assert toc_ps and all("\t" in p.text for p in toc_ps)
+    assert toc_ps and all("\t" not in p.text for p in toc_ps)
+    ptoc = [p for p in paper.paragraphs if p.style.name.lower() in ("toc 1", "toc 2")]
+    assert ptoc and all("\t" in p.text for p in ptoc)
     # the space after a symbol that starts a new line stays (0.5)
     assert any(p.text == " die erste Art mit Pfeil davor." for p in ebook.paragraphs) or any(
         p.text.endswith(" die erste Art mit Pfeil davor.") for p in ebook.paragraphs

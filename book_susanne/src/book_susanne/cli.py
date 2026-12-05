@@ -21,7 +21,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -656,13 +655,14 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
     work = out / "_internal"
     work.mkdir()
     try:
-        ebook = out / "Ebook_Formatted.docx"
-        # two-pass like print: the render pre-fills the e-book's contents page
-        # numbers (2026-11-30, Marijke — Word was expected to fill them on
-        # opening, which proved unreliable)
-        built_e = build.build(
+        # the paperback first: the two-pass render pre-fills its contents and
+        # list page numbers (2026-11-30 — Word was expected to fill them on
+        # opening, which proved unreliable); then mirrored margins, the
+        # centred page-number footer and the embed flag go on
+        paper_docx = out / "Paperback_Formatted.docx"
+        paper = build.build(
             manuscript,
-            ebook,
+            paper_docx,
             st,
             layout,
             "ebook",
@@ -672,13 +672,27 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             render_pdf=not no_pdf,
             swaps=swaps,
         )
-        eres = built_e.result
-        deliver.tag(ebook, book, out, "ebook")
-        # the paperback: the same e-book with mirrored pages and page numbers
-        paper_docx = out / "Paperback_Formatted.docx"
-        shutil.copy2(ebook, paper_docx)
+        pres = paper.result
         formatter.paperback_setup(paper_docx, layout)
         deliver.tag(paper_docx, book, out, "paperback")
+        # the e-book: the same book without page numbers anywhere — no
+        # footer, no numbers in the contents or the lists (2026-12-05)
+        ebook = out / "Ebook_Formatted.docx"
+        built_e = build.build(
+            manuscript,
+            ebook,
+            st,
+            layout,
+            "ebook",
+            work,
+            body=(size, line),
+            removed_links=removed_links,
+            render_pdf=False,
+            swaps=swaps,
+            toc_numbers=False,
+        )
+        eres = built_e.result
+        deliver.tag(ebook, book, out, "ebook")
 
         files_ok = [
             checker.Result(
@@ -700,19 +714,19 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
         p_ctx = checker.Context(
             "ebook",
             layout,
-            removed_paragraphs=eres.removed_paragraphs,
+            removed_paragraphs=pres.removed_paragraphs,
             removed_links=removed_links,
-            number_tabs=eres.number_tabs,
-            swapped_images=eres.swapped,
-            colon_headings=eres.colon_headings,
-            quote_italics=eres.quote_italics,
-            split_sources=eres.split_sources,
-            attr_tails=eres.attr_tails,
+            number_tabs=pres.number_tabs,
+            swapped_images=pres.swapped,
+            colon_headings=pres.colon_headings,
+            quote_italics=pres.quote_italics,
+            split_sources=pres.split_sources,
+            attr_tails=pres.attr_tails,
         )
         p_all = deliver.ebook_checks(
             manuscript,
             paper_docx,
-            eres,
+            pres,
             st,
             a,
             layout,
@@ -720,13 +734,24 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             work,
             (size, line),
             swaps,
-            pages=built_e.toc_pages,
+            pages=paper.toc_pages,
         )
         p_res = [r for r in p_all if r.id not in ("13.8", "13.1", "14.4")]
         p_res += checker.check_paperback(paper_docx, p_ctx)
-        # reproducible for the paperback: derive it again from the e-book
+        # reproducible for the paperback: the numbered book again + the same
+        # mirror step, compared whole
         again = work / "paperback-again.docx"
-        shutil.copy2(ebook, again)
+        formatter.format_book(
+            manuscript,
+            again,
+            st,
+            layout,
+            "ebook",
+            body=(size, line),
+            removed_links=removed_links,
+            pages=paper.toc_pages,
+            swaps=swaps,
+        )
         formatter.paperback_setup(again, layout)
         p_res.append(checks_more.check_reproducible(paper_docx, again))
 
@@ -741,7 +766,8 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             work,
             (size, line),
             swaps,
-            pages=built_e.toc_pages,
+            pages=None,
+            toc_numbers=False,
         )
         ebook_only = {
             "4.4": "the e-reader numbers its own pages; the file carries numbers for the review",
@@ -786,7 +812,7 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
                 *_swap_notes(book),
                 *m_notes,
             ],
-            built_e.pages,
+            paper.pages,
             deliver.changes(eres, "ebook"),
             highlights=cc,
         )
@@ -800,7 +826,7 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             json.dumps(
                 {
                     "ready": not any(r.gate and r.status != "passed" for r in both),
-                    "pages": built_e.pages,
+                    "pages": paper.pages,
                     "content_changes": cc,
                     "recommendations": report_mod.recommendations(a, e_res),
                     "tests": report_mod.tests_overview(both),
@@ -814,7 +840,7 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
         book.verify_originals()
     except Exception as exc:
         raise _failed_round(out, exc) from exc
-    _summary(out, built_e.pages, everything)
+    _summary(out, paper.pages, everything)
 
 
 @cli.command("print-pdf")
