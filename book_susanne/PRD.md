@@ -405,6 +405,7 @@ folder, `web/`, at the repo root (I6).
 - 2026-12-04 — **List explanations hang under their item (0.25)**: a plain paragraph between two items of the same list gets the list's text indent — it is the item's own explanation (Kristiaan's p. 57, Marktnachfrage/Wettbewerbsumfeld) — unless it ends in a colon, which announces the next list. The stray-indent cleanup now leaves these sandwiched paragraphs alone. On pe-buch v2 exactly 2 paragraphs are touched; all 8 colon intros stay at the margin.
 - 2026-12-04 — **A list item never splits across a page** (`w:keepLines` on every real bulleted item): the bracketed tail of the Kundenbindung item landed alone on the next page. Headings already kept their lines; list items now do too.
 - 2026-12-04 — **Stray mid-sentence line breaks joined (0.26)**: a manual line break whose text ends on a lowercase word or digit is the author's old-layout residue and becomes a space (a word divided at the line end joins directly, e.g. Black-/stone); breaks after finished text (quote attributions), after header-like lines and inside italic runs stay. Shared rule in `structure.join_soft_breaks`, mirrored by the checker (1.x census, 5.1 both sides canonicalised). On pe-buch v2: 9 joined, 19 deliberate breaks kept.
+- 2026-12-05 — **0.26 also joins a break after a comma**: a comma never ends a sentence or a header line, so a manual break right after one is always mid-sentence (the Freshfields/Poellath law-firm list). Real book: 10 joined, gate clean.
 
 ## Open questions
 

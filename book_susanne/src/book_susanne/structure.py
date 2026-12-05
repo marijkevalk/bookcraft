@@ -418,6 +418,8 @@ def _join_break(before: str, after: str) -> str | None:
         return None
     if b[-1] == "-" and len(b) > 1 and b[-2].islower() and a[:1].islower():
         return ""
+    if b[-1] == ",":
+        return " "  # a comma never ends a sentence or a header line
     last = b.split()[-1]
     if last[:1].islower() or last[:1].isdigit():
         return " "

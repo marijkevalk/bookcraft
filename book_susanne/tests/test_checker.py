@@ -443,6 +443,11 @@ def test_join_soft_breaks_rules() -> None:
     # a header-like line (capitalised, no punctuation) keeps its break
     t = "Pensionsfonds\nSie verwalten die Altersvorsorge."
     assert join_soft_breaks(t) == t
+    # a break after a comma is always mid-sentence
+    assert (
+        join_soft_breaks("beispielsweise Freshfields, \nPoellath oder Noerr.")
+        == "beispielsweise Freshfields, Poellath oder Noerr."
+    )
     # an italic break is kept regardless of the text rule
     t = "und kein\nEnde mit mehr"
     assert join_soft_breaks(t, [True]) == t
