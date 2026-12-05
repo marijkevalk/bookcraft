@@ -1697,6 +1697,31 @@ def _page_setup(section: Any, layout: dict[str, Any], mode: str) -> None:
     section.footer_distance = Cm(0.6)
 
 
+def paperback_setup(docx: Path, layout: dict[str, Any]) -> None:
+    """The paperback is the reviewed e-book with mirrored print margins
+    plus the centred page numbers (2026-12-05, Marijke): the e-book itself
+    carries none, the pages mirror for the binding and Word embeds the
+    fonts on save."""
+    from docx import Document as _Document
+
+    doc = _Document(str(docx))
+    m = layout["page"]["margins_cm"]
+    for s2 in doc.sections:
+        s2.left_margin = Cm(m["inside"])
+        s2.right_margin = Cm(m["outside"])
+        s2.top_margin = Cm(m["top"])
+        s2.bottom_margin = Cm(m["bottom"])
+    main = doc.sections[-1]
+    main.footer.is_linked_to_previous = False
+    _page_number_footer(main.footer, WD_ALIGN_PARAGRAPH.CENTER, "Footer")
+    st = doc.settings.element
+    for tag in ("w:mirrorMargins", "w:embedTrueTypeFonts"):
+        if st.find(qn(tag)) is None:
+            st.append(OxmlElement(tag))
+    ooxml.sort_children(st, ooxml.SETTINGS_ORDER)
+    doc.save(str(docx))
+
+
 def _page_number_footer(footer: Any, align: Any, style: str) -> None:
     """The footer holds only our page number: the original's own page-number
     blocks (content controls, frames, tables) go, or the number shows twice.
@@ -2847,11 +2872,8 @@ def format_book(
                 qn("w:headerReference")
             ):
                 s._sectPr.remove(ref)
-        # a centred page number for the Word review (2026-12-02, Marijke):
-        # e-readers number their own pages and drop footers on conversion
-        main_e = doc.sections[-1]
-        main_e.footer.is_linked_to_previous = False
-        _page_number_footer(main_e.footer, WD_ALIGN_PARAGRAPH.CENTER, "Footer")
+        # no page numbers in the e-book (2026-12-05, Marijke) — an e-reader
+        # numbers its own pages; the paperback carries the centred numbers
     _settings(doc, mode)
     ooxml.normalize_order(doc.element)
     ooxml.normalize_order(doc.styles.element)

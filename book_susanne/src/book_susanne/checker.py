@@ -1689,6 +1689,46 @@ def check_ebook(output: Path) -> list[Result]:
     ]
 
 
+def check_paperback(output: Path, ctx: Context) -> list[Result]:
+    """The paperback deltas: mirrored pages on the profile's print margins —
+    everything else is checked as the e-book it is (2026-12-05)."""
+    from docx import Document
+
+    doc = Document(str(output))
+    pg = ctx.layout["page"]
+    m = pg["margins_cm"]
+    bad = []
+    for n, s in enumerate(doc.sections):
+        got = [
+            ((s.page_width or 0) / 360000, pg["trim_cm"][0]),
+            ((s.page_height or 0) / 360000, pg["trim_cm"][1]),
+            ((s.left_margin or 0) / 360000, m["inside"]),
+            ((s.right_margin or 0) / 360000, m["outside"]),
+            ((s.top_margin or 0) / 360000, m["top"]),
+            ((s.bottom_margin or 0) / 360000, m["bottom"]),
+        ]
+        if any(abs(a - b) > 0.01 for a, b in got):
+            bad.append(f"section {n + 1}")
+    mirror = doc.settings.element.find(_w("mirrorMargins")) is not None
+    embed = doc.settings.element.find(_w("embedTrueTypeFonts")) is not None
+    return [
+        Result(
+            "11.1",
+            "Page size and margins",
+            FAILED if bad else PASSED,
+            False,
+            "; ".join(bad) or f"{pg['trim_cm'][0]} × {pg['trim_cm'][1]} cm, print margins",
+        ),
+        Result(
+            "11.2",
+            "Mirrored pages",
+            PASSED if mirror and embed else FAILED,
+            False,
+            "mirror margins + embedded fonts" if mirror and embed else "missing",
+        ),
+    ]
+
+
 def check_rendered(pdf: Path | None, pages: int | None, ctx: Context) -> list[Result]:
     if pdf is None or pages is None:
         why = "not rendered"

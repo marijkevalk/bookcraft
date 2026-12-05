@@ -298,16 +298,21 @@ def test_format_command(manuscript: Path, tmp_path: Path) -> None:
     ebook = Document(str(out / "Ebook_Formatted.docx"))
     assert ebook.styles["Normal"].font.size.pt == 10.5
     assert ebook.core_properties.identifier.endswith("|round-002|ebook")
-    # the e-book carries a bare page-number footer for the Word review
+    # the e-book carries no page numbers (2026-12-05); the paperback is the
+    # same book with mirrored pages and the centred page-number footer
     assert "mirrorMargins" not in ebook.settings.element.xml
-    # the paperback is the same book with mirrored pages and odd/even numbers
+    assert ebook.sections[-1].footer.is_linked_to_previous
     paper = Document(str(out / "Paperback_Formatted.docx"))
     assert "mirrorMargins" in paper.settings.element.xml
+    assert "embedTrueTypeFonts" in paper.settings.element.xml
     assert paper.core_properties.identifier.endswith("|round-002|paperback")
-    sec = ebook.sections[-1]
-    assert not sec.footer.is_linked_to_previous
-    foot_xml = sec.footer.part.element.xml
-    assert "PAGE" in foot_xml
+    psec = paper.sections[-1]
+    assert not psec.footer.is_linked_to_previous
+    assert "PAGE" in psec.footer.part.element.xml
+    from docx.shared import Cm as _Cm
+
+    assert abs(psec.left_margin - _Cm(1.40)) < 3600
+    assert abs(psec.right_margin - _Cm(1.15)) < 3600
     # breaks survive only inside list items (the text stays under its bullet)
     for br in ebook.element.body.iter(qn("w:br")):
         if br.get(qn("w:type")) in (None, "textWrapping"):
