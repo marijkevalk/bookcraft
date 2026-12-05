@@ -16,6 +16,9 @@ details.row li { color: var(--muted); font-size: .88rem; }
   <h2 style="margin-top:0">{{ b.name }} is formatted <span class="tag ok">done</span></h2>
   <div class="actions">
     <a class="btn" href="/susanne/{{ b.name }}/rounds/{{ b.formatted }}">Download e-book</a>
+    {% if b.paperback %}
+    <a class="btn" href="/susanne/{{ b.name }}/rounds/{{ b.paperback }}">Download paperback</a>
+    {% endif %}
     <a class="btn quiet" href="/susanne/{{ b.name }}/rounds/{{ summary.round }}/report.pdf">Download report</a>
   </div>
   <p class="muted" style="margin-bottom:0">The download name carries the date and time of

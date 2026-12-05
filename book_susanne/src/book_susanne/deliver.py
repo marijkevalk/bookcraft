@@ -208,6 +208,7 @@ def print_checks(
         swapped_images=res.swapped,
         colon_headings=res.colon_headings,
         quote_italics=res.quote_italics,
+        split_sources=res.split_sources,
     )
     results = _common(manuscript, built.docx, res, a, layout, ctx, built.pdf is not None)
     results += checker.check_print_layout(built.docx, ctx)
@@ -266,6 +267,7 @@ def ebook_checks(
         swapped_images=res.swapped,
         colon_headings=res.colon_headings,
         quote_italics=res.quote_italics,
+        split_sources=res.split_sources,
         attr_tails=res.attr_tails,
     )
     results = _common(manuscript, out, res, a, layout, ctx, rendered=True)

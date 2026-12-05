@@ -35,6 +35,7 @@ def _ctx(res, layout, mode: str = "print") -> checker.Context:
         layout,
         removed_paragraphs=res.removed_paragraphs,
         number_tabs=res.number_tabs,
+        split_sources=res.split_sources,
     )
 
 
@@ -133,6 +134,7 @@ def test_trailing_colon_removed_from_heading(manuscript: Path, tmp_path: Path) -
         removed_paragraphs=res.removed_paragraphs,
         number_tabs=res.number_tabs,
         colon_headings=res.colon_headings,
+        split_sources=res.split_sources,
     )
     results = checker.run(src, out, ctx, res.headings, res.styled)
     failed = [(r.id, r.detail) for r in results if r.status == checker.FAILED]
@@ -269,21 +271,22 @@ def test_format_command(manuscript: Path, tmp_path: Path) -> None:
     assert res.exit_code == 0, res.output
     out = book / "rounds" / "round-002"
     names = {p.name for p in out.iterdir()}
-    # e-book only (2026-12-02): print editions come later via preview/print-pdf
+    # e-book + paperback (2026-12-05): both versions, named after their kind
     assert {
         "Ebook_Formatted.docx",
+        "Paperback_Formatted.docx",
         "settings.yml",
         "layout.yml",
         "TOOL_VERSION.txt",
         "round.json",
         "overview.json",
     } <= names
-    assert "Paperback_Formatted.docx" not in names
+    assert "Hardcover_Formatted.docx" not in names
     assert "NOT_READY.txt" not in names
     info = json.loads((out / "round.json").read_text())
     assert info["delivery"] == 2 and info["gate"]
     checks = json.loads((out / "checks.json").read_text())
-    assert set(checks) == {"E-book"}
+    assert set(checks) == {"E-book", "Paperback"}
     for name, rs in checks.items():
         assert all(c["status"] == "passed" for c in rs if c["gate"]), name
     by_id = {c["id"]: c for c in checks["E-book"]}
@@ -297,6 +300,10 @@ def test_format_command(manuscript: Path, tmp_path: Path) -> None:
     assert ebook.core_properties.identifier.endswith("|round-002|ebook")
     # the e-book carries a bare page-number footer for the Word review
     assert "mirrorMargins" not in ebook.settings.element.xml
+    # the paperback is the same book with mirrored pages and odd/even numbers
+    paper = Document(str(out / "Paperback_Formatted.docx"))
+    assert "mirrorMargins" in paper.settings.element.xml
+    assert paper.core_properties.identifier.endswith("|round-002|paperback")
     sec = ebook.sections[-1]
     assert not sec.footer.is_linked_to_previous
     foot_xml = sec.footer.part.element.xml

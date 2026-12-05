@@ -632,12 +632,12 @@ def approve(
 @click.option("--name")
 @click.option("--no-pdf", is_flag=True, help="skip LibreOffice and the PDF report (tests)")
 def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
-    """The formatted e-book DOCX + checks + report.
+    """The formatted e-book + paperback DOCX + checks + report.
 
     One delivery (2026-11-30): no approval gate — the body text is the stored
     choice (book-susanne approve … --body X) or else the profile's proposal.
-    E-book only (2026-12-02, Marijke): the print editions come later via
-    preview/print-pdf when they are wanted."""
+    E-book + paperback since 2026-12-05 (Marijke): same margins, the paperback
+    adds mirrored pages and odd/even page numbers. No hardcover."""
     book = _book(book_dir, name)
     settings = book.settings()
     st, a, layout, manuscript = _ready(book)
@@ -652,6 +652,19 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
     work = out / "_internal"
     work.mkdir()
     try:
+        paper = build.build(
+            manuscript,
+            out / "Paperback_Formatted.docx",
+            st,
+            layout,
+            "print",
+            work,
+            body=(size, line),
+            removed_links=removed_links,
+            render_pdf=not no_pdf,
+            swaps=swaps,
+        )
+        deliver.tag(paper.docx, book, out, "paperback")
         ebook = out / "Ebook_Formatted.docx"
         # two-pass like print: the render pre-fills the e-book's contents page
         # numbers (2026-11-30, Marijke — Word was expected to fill them on
@@ -672,15 +685,27 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
         deliver.tag(ebook, book, out, "ebook")
 
         files_ok = [
-            checker.Result("14.5", "File names", checker.PASSED, False, "Ebook_Formatted.docx"),
+            checker.Result(
+                "14.5",
+                "File names",
+                checker.PASSED,
+                False,
+                "Ebook_Formatted.docx, Paperback_Formatted.docx",
+            ),
             checker.Result("14.6", "What goes out", checker.PASSED, False, "listed on page 1"),
             checker.Result(
                 "14.7",
                 "Delivery complete",
                 checker.PASSED,
                 False,
-                "the e-book, report, settings, tool version",
+                "the e-book, the paperback, report, settings, tool version",
             ),
+        ]
+        p_res = deliver.print_checks(
+            manuscript, paper, st, a, layout, removed_links, work, (size, line), swaps
+        )
+        p_res = [r for r in p_res if r.id != "12.1"] + [
+            deliver.kdp_pages(paper.pages, layout, "paperback"),
         ]
         e_res = deliver.ebook_checks(
             manuscript,
@@ -704,10 +729,17 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
             "6.13": "print only — see the paperback",
             "8.6": "print only — an e-book has no pages",
         }
-        m_res, m_notes = _manual(book, [ebook])
+        print_only = {
+            "4.6": "e-book only",
+            "11.13": "no hardcover (2026-12-05)",
+            **{f"13.{n}": "e-book only" for n in range(1, 10)},
+        }
+        m_res, m_notes = _manual(book, [paper.docx, ebook])
+        p_res = deliver.finish([*p_res, *files_ok, *m_res], print_only)
         e_res = deliver.finish([*e_res, *files_ok, *m_res], ebook_only)
         files = [
             deliver.describe(ebook, "Kindle e-book"),
+            deliver.describe(paper.docx, "paperback, 6 × 9 in, mirrored margins", paper.pages),
             ("report.pdf", "this report"),
             ("settings.yml, layout.yml", "the book's settings and the layout used"),
             ("TOOL_VERSION.txt", deliver.tool_version()),
@@ -719,11 +751,11 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
         )
         html = render_delivery_html(
             a,
-            [("E-book", e_res)],
+            [("E-book", e_res), ("Paperback", p_res)],
             files,
             out.name.replace("-", " "),
             _title(a, manuscript),
-            "The formatted e-book",
+            "The formatted book — e-book and paperback",
             [
                 f"Body text {size:g} pt, {line:g} pt from line to line"
                 + (" (stored choice)." if settings.get("body") else " (profile default)."),
@@ -737,27 +769,28 @@ def format_cmd(book_dir: str | None, name: str | None, no_pdf: bool) -> None:
         (out / "report.html").write_text(html)
         if not no_pdf:
             write_pdf(html, out / "report.pdf")
-        sets = [("E-book", e_res)]
+        sets = [("E-book", e_res), ("Paperback", p_res)]
+        both = [*e_res, *p_res]
         # the overview the Home page shows, same blocks as the report's page 1
         (out / "overview.json").write_text(
             json.dumps(
                 {
-                    "ready": not any(r.gate and r.status != "passed" for r in e_res),
-                    "pages": built_e.pages,
+                    "ready": not any(r.gate and r.status != "passed" for r in both),
+                    "pages": paper.pages or built_e.pages,
                     "content_changes": cc,
                     "recommendations": report_mod.recommendations(a, e_res),
-                    "tests": report_mod.tests_overview(e_res),
+                    "tests": report_mod.tests_overview(both),
                 },
                 ensure_ascii=False,
             )
         )
-        everything = list(e_res)
+        everything = both
         deliver.record(out, book, 2, files, sets, layout)
         _mark_reported(book)
         book.verify_originals()
     except Exception as exc:
         raise _failed_round(out, exc) from exc
-    _summary(out, built_e.pages, everything)
+    _summary(out, paper.pages or built_e.pages, everything)
 
 
 @cli.command("print-pdf")

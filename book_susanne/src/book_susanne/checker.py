@@ -210,6 +210,10 @@ class Context:
     attr_tails: set[str] = field(default_factory=set)
     # quotes the formatter set in italics (0.23): norm original text
     quote_italics: set[str] = field(default_factory=set)
+    # caption sources the formatter split off at the caption's own line break
+    # (0.16): norm source text. A source already separate in the manuscript
+    # is not rejoined (2026-12-05 — the author's v2 came from our output)
+    split_sources: set[str] = field(default_factory=set)
 
 
 # --------------------------------------------------------------------------- #
@@ -362,7 +366,13 @@ def _paras(stream: list[StreamPara], ctx: Context, original: bool) -> list[str]:
                 out.append(head)
             if tail.strip():
                 out.append(tail)
-        elif not original and out and split_source(p.style) and ctx.mode != "ebook":
+        elif (
+            not original
+            and out
+            and split_source(p.style)
+            and ctx.mode != "ebook"
+            and norm(t) in ctx.split_sources
+        ):
             out[-1] = f"{out[-1]}\n{t}"  # a caption's source: the original's line break (0.16)
         elif t.strip():
             out.append(t)

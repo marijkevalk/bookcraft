@@ -327,10 +327,14 @@ def smoke_book_susanne(release: Path) -> None:
         approve += ["--body", "B"]
         run([*cli, *approve], cwd=app)
         run([*cli, "format", "--book", book], cwd=app)
-        # e-book only (2026-12-02): format delivers the e-book + report; the
-        # print flow (print-pdf) is parked until print editions return
+        # e-book + paperback (2026-12-05); the print-pdf flow stays parked
         out = work / "book" / "rounds" / "round-003"
-        for name in ("Ebook_Formatted.docx", "report.pdf", "overview.json"):
+        for name in (
+            "Ebook_Formatted.docx",
+            "Paperback_Formatted.docx",
+            "report.pdf",
+            "overview.json",
+        ):
             if not (out / name).exists():
                 raise RuntimeError(f"book-susanne format wrote no {name}")
         if (out / "NOT_READY.txt").exists():
